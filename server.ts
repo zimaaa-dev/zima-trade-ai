@@ -2116,9 +2116,9 @@ function loadPersistedState(): void {
                   confidenceThreshold:
                     typeof saved.brain.confidenceThreshold === 'number'
                       ? hasRunawayLegacyMutations
-                        ? Math.min(0.24, saved.brain.confidenceThreshold)
-                        : saved.brain.confidenceThreshold
-                      : freshDefaultBrain.confidenceThreshold,
+                        ? Math.max(0.26, Math.min(0.28, saved.brain.confidenceThreshold))
+                        : Math.max(0.26, saved.brain.confidenceThreshold)
+                      : Math.max(0.26, freshDefaultBrain.confidenceThreshold),
                   atrMultiplier:
                     typeof saved.brain.atrMultiplier === 'number'
                       ? saved.brain.atrMultiplier
@@ -8133,7 +8133,7 @@ async function runShadowAlphaLabCycle(ctx: {
           const metaVerdict = evaluateMetaLabelQualityGate({
             side: candidateSide,
             compositeScore: signalScore || (candidateSide === 'LONG' ? 0.28 : -0.28),
-            confidenceThreshold: actingShadow.brain?.confidenceThreshold || 0.2,
+            confidenceThreshold: Math.max(0.26, actingShadow.brain?.confidenceThreshold || 0.27),
             spreadBps: sFeatures.spreadBps,
             targetTpPct: actingShadow.targetTpPct || 2.8,
             atrPct: sFeatures.atrPct,
@@ -8840,13 +8840,12 @@ async function runBotEngineCycle() {
       nightModeEnabled: systemState.nightModeEnabled !== false,
       baseMaxSpreadBps: 8.0,
     });
-    // On micro-balances (<= $50 USDT): max 2 positions; <= $150: max 3; <= $300+: max 5 (Night Mode up to 3, Rollover 2)
-    const baseMaxAllowedOpen = effectiveCap <= 50 ? 2 : effectiveCap <= 150 ? 3 : 5;
+    // Strict concentration discipline: max 2 concurrent positions total (1 on micro-balances <= $30 USDT)
+    // so 3+ correlated crypto positions can never stack into simultaneous drawdown.
+    const baseMaxAllowedOpen = effectiveCap <= 30 ? 1 : 2;
     const nightAdjustedCap =
       sessionRisk.maxConcurrentPositionsCap !== null
-        ? effectiveCap > 150 && !sessionRisk.isRolloverWindow
-          ? Math.max(3, sessionRisk.maxConcurrentPositionsCap)
-          : sessionRisk.maxConcurrentPositionsCap
+        ? Math.min(2, sessionRisk.maxConcurrentPositionsCap)
         : baseMaxAllowedOpen;
     const maxAllowedOpenPositions =
       cycleDdCtrl.maxOpenPositionsCap !== null
@@ -9367,9 +9366,9 @@ async function runBotEngineCycle() {
             continue;
           }
 
-          const dynamicSameDirLimit = resolveCorrelationCapBySlots(
-            maxAllowedOpenPositions,
-            sessionRisk.isNightSession
+          const dynamicSameDirLimit = Math.min(
+            1,
+            resolveCorrelationCapBySlots(maxAllowedOpenPositions, sessionRisk.isNightSession)
           );
           const corrCap = evaluateSameDirectionCorrelationCap({
             symbol: cand.symbol,
@@ -9527,7 +9526,7 @@ async function runBotEngineCycle() {
           const metaVerdict = evaluateMetaLabelQualityGate({
             side: cand.evalResult.action,
             compositeScore: cand.evalResult.compositeScore,
-            confidenceThreshold: actingBot.brain?.confidenceThreshold || 0.2,
+            confidenceThreshold: Math.max(0.26, actingBot.brain?.confidenceThreshold || 0.27),
             spreadBps: cand.features.spreadBps,
             targetTpPct: actingBot.targetTpPct || 2.75,
             atrPct: cand.features.atrPct,
@@ -10747,7 +10746,7 @@ function computeStrategyPerformanceInputs(): StrategyPerformanceInput[] {
       realizedPnlUsdt: Number(realizedPnlUsdt.toFixed(2)),
       riskPerTradePct: Number(agent.riskPerTradePct) || 1.3,
       targetTpPct: Number(agent.targetTpPct) || 2.0,
-      confidenceThreshold: Number(brain.confidenceThreshold) || 0.21,
+      confidenceThreshold: Math.max(0.26, Number(brain.confidenceThreshold) || 0.27),
       atrMultiplier: Number(brain.atrMultiplier) || 1.4,
       weights: brain.weights,
       mutationCount: Number(agent.mutationCount) || 0,

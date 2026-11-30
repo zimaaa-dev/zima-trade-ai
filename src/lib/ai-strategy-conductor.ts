@@ -149,7 +149,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     tpSlRatio: 1.5,
     targetTpPct: 2.75,
     maxConcurrentPositions: 2,
-    confidenceThreshold: 0.2,
+    confidenceThreshold: 0.27,
     atrMultiplier: 1.4,
     maxSpreadBps: 10,
     weights: { obiWeight: 0.42, momentumWeight: 0.28, vwapWeight: 0.18, sentimentWeight: 0.12 },
@@ -168,14 +168,14 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     leverage: 4,
     tpSlRatio: 1.6,
     targetTpPct: 2.9,
-    maxConcurrentPositions: 2,
-    confidenceThreshold: 0.21,
+    maxConcurrentPositions: 1,
+    confidenceThreshold: 0.28,
     atrMultiplier: 1.35,
     maxSpreadBps: 10,
     weights: { obiWeight: 0.24, momentumWeight: 0.38, vwapWeight: 0.28, sentimentWeight: 0.1 },
     allowedSymbols: [...CORE_CRYPTO, 'XAUUSDT'],
     dynamicScreenerScan: true,
-    defaultEnabled: true,
+    defaultEnabled: false,
   },
   {
     agentId: 'agent-tg-crypto-alpha',
@@ -188,14 +188,14 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     leverage: 4,
     tpSlRatio: 1.5,
     targetTpPct: 2.8,
-    maxConcurrentPositions: 2,
-    confidenceThreshold: 0.21,
+    maxConcurrentPositions: 1,
+    confidenceThreshold: 0.27,
     atrMultiplier: 1.45,
     maxSpreadBps: 12,
     weights: { obiWeight: 0.22, momentumWeight: 0.2, vwapWeight: 0.14, sentimentWeight: 0.44 },
     allowedSymbols: [...CORE_CRYPTO, 'XAUUSDT'],
     dynamicScreenerScan: false,
-    defaultEnabled: true,
+    defaultEnabled: false,
   },
   {
     agentId: 'strat-btc-bounce-hunter',
@@ -209,7 +209,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     tpSlRatio: 1.6,
     targetTpPct: 2.85,
     maxConcurrentPositions: 1,
-    confidenceThreshold: 0.2,
+    confidenceThreshold: 0.27,
     atrMultiplier: 1.35,
     maxSpreadBps: 10,
     weights: { obiWeight: 0.34, momentumWeight: 0.24, vwapWeight: 0.32, sentimentWeight: 0.1 },
@@ -229,7 +229,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     tpSlRatio: 1.4,
     targetTpPct: 2.45,
     maxConcurrentPositions: 1,
-    confidenceThreshold: 0.2,
+    confidenceThreshold: 0.27,
     atrMultiplier: 1.3,
     maxSpreadBps: 8,
     weights: { obiWeight: 0.26, momentumWeight: 0.18, vwapWeight: 0.44, sentimentWeight: 0.12 },
@@ -249,7 +249,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     tpSlRatio: 1.5,
     targetTpPct: 2.75,
     maxConcurrentPositions: 1,
-    confidenceThreshold: 0.19,
+    confidenceThreshold: 0.26,
     atrMultiplier: 1.4,
     maxSpreadBps: 10,
     weights: { obiWeight: 0.36, momentumWeight: 0.22, vwapWeight: 0.24, sentimentWeight: 0.18 },
@@ -269,7 +269,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     tpSlRatio: 1.6,
     targetTpPct: 2.85,
     maxConcurrentPositions: 1,
-    confidenceThreshold: 0.21,
+    confidenceThreshold: 0.28,
     atrMultiplier: 1.45,
     maxSpreadBps: 10,
     weights: { obiWeight: 0.32, momentumWeight: 0.36, vwapWeight: 0.18, sentimentWeight: 0.14 },
@@ -289,7 +289,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     tpSlRatio: 1.7,
     targetTpPct: 3.1,
     maxConcurrentPositions: 1,
-    confidenceThreshold: 0.2,
+    confidenceThreshold: 0.28,
     atrMultiplier: 1.4,
     maxSpreadBps: 10,
     weights: { obiWeight: 0.3, momentumWeight: 0.4, vwapWeight: 0.2, sentimentWeight: 0.1 },
@@ -309,7 +309,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     tpSlRatio: 1.4,
     targetTpPct: 2.4,
     maxConcurrentPositions: 1,
-    confidenceThreshold: 0.19,
+    confidenceThreshold: 0.26,
     atrMultiplier: 1.35,
     maxSpreadBps: 6,
     weights: { obiWeight: 0.34, momentumWeight: 0.28, vwapWeight: 0.26, sentimentWeight: 0.12 },
@@ -329,7 +329,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     tpSlRatio: 1.4,
     targetTpPct: 2.35,
     maxConcurrentPositions: 1,
-    confidenceThreshold: 0.21,
+    confidenceThreshold: 0.27,
     atrMultiplier: 1.3,
     maxSpreadBps: 5,
     weights: { obiWeight: 0.4, momentumWeight: 0.2, vwapWeight: 0.32, sentimentWeight: 0.08 },
@@ -349,7 +349,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     tpSlRatio: 1.5,
     targetTpPct: 2.55,
     maxConcurrentPositions: 1,
-    confidenceThreshold: 0.2,
+    confidenceThreshold: 0.27,
     atrMultiplier: 1.35,
     maxSpreadBps: 8,
     weights: { obiWeight: 0.32, momentumWeight: 0.2, vwapWeight: 0.34, sentimentWeight: 0.14 },
@@ -369,7 +369,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     tpSlRatio: 1.6,
     targetTpPct: 3.0,
     maxConcurrentPositions: 1,
-    confidenceThreshold: 0.2,
+    confidenceThreshold: 0.28,
     atrMultiplier: 1.4,
     maxSpreadBps: 10,
     weights: { obiWeight: 0.26, momentumWeight: 0.34, vwapWeight: 0.22, sentimentWeight: 0.18 },
@@ -389,7 +389,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     tpSlRatio: 1.7,
     targetTpPct: 3.05,
     maxConcurrentPositions: 1,
-    confidenceThreshold: 0.21,
+    confidenceThreshold: 0.28,
     atrMultiplier: 1.4,
     maxSpreadBps: 10,
     weights: { obiWeight: 0.3, momentumWeight: 0.38, vwapWeight: 0.22, sentimentWeight: 0.1 },
@@ -409,7 +409,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     tpSlRatio: 1.4,
     targetTpPct: 2.45,
     maxConcurrentPositions: 1,
-    confidenceThreshold: 0.2,
+    confidenceThreshold: 0.27,
     atrMultiplier: 1.35,
     maxSpreadBps: 6,
     weights: { obiWeight: 0.36, momentumWeight: 0.22, vwapWeight: 0.28, sentimentWeight: 0.14 },
@@ -432,7 +432,7 @@ export const NEXT_GEN_ALPHA_STRATEGIES_3: StrategySeedSpec[] = [
     tpSlRatio: 1.7,
     targetTpPct: 2.95,
     maxConcurrentPositions: 1,
-    confidenceThreshold: 0.2,
+    confidenceThreshold: 0.27,
     atrMultiplier: 1.4,
     maxSpreadBps: 9,
     weights: { obiWeight: 0.44, momentumWeight: 0.22, vwapWeight: 0.24, sentimentWeight: 0.1 },
@@ -453,7 +453,7 @@ export const NEXT_GEN_ALPHA_STRATEGIES_3: StrategySeedSpec[] = [
     tpSlRatio: 1.6,
     targetTpPct: 2.85,
     maxConcurrentPositions: 1,
-    confidenceThreshold: 0.2,
+    confidenceThreshold: 0.27,
     atrMultiplier: 1.38,
     maxSpreadBps: 9,
     weights: { obiWeight: 0.38, momentumWeight: 0.3, vwapWeight: 0.22, sentimentWeight: 0.1 },
@@ -473,8 +473,8 @@ export const NEXT_GEN_ALPHA_STRATEGIES_3: StrategySeedSpec[] = [
     leverage: 4,
     tpSlRatio: 1.6,
     targetTpPct: 2.75,
-    maxConcurrentPositions: 2,
-    confidenceThreshold: 0.19,
+    maxConcurrentPositions: 1,
+    confidenceThreshold: 0.26,
     atrMultiplier: 1.35,
     maxSpreadBps: 8,
     weights: { obiWeight: 0.28, momentumWeight: 0.36, vwapWeight: 0.26, sentimentWeight: 0.1 },
@@ -753,6 +753,9 @@ export function resolveCorrelationCapBySlots(
   maxAllowedOpenPositions: number,
   isNightSession?: boolean
 ): number {
+  if (maxAllowedOpenPositions <= 2) {
+    return 1;
+  }
   if (isNightSession) {
     return 2;
   }
@@ -1137,15 +1140,15 @@ export function buildAiConductorPrompt(
 
   return [
     'Ты — главный ИИ-дирижёр портфеля алготрейдинговых стратегий OKX.',
-    'Используй протокол дебатов "Бык против Медведя + Риск-Вето" строго по числовым метрикам (без домыслов): сначала сопоставь бычьи аргументы (OI, TakerBuy, новости) против медвежьих рисков (VPIN-токсичность, каскады ликвидаций, перекос толпы), затем выбери направление политики и связку из 3–5 лучших стратегий + 1–3 точечные мутации (TP 2.2–3.4%, риск 0.65–1.05%).',
+    'Используй протокол дебатов "Бык против Медведя + Риск-Вето" строго по числовым метрикам (без домыслов): сначала сопоставь бычьи аргументы (OI, TakerBuy, новости) против медвежьих рисков (VPIN-токсичность, каскады ликвидаций, перекос толпы), затем выбери сфокусированную связку ровно из 3 самых сильных стратегий (без распыления капитала) + 1–2 точечные мутации (TP 2.2–3.4%, риск 0.65–1.05%).',
     `Текущий рынок: ${JSON.stringify({ ...snapshot, recentNewsSummary: undefined })}`,
     microBlock,
     newsBlock,
     `Матрица стратегий: ${JSON.stringify(rows)}`,
     'Правила ответа:',
     '1) Ответь ТОЛЬКО валидным JSON объектом без markdown-обёртки.',
-    '2) Формат JSON: {"summary":"краткий синтез дебата Бык vs Медведь (2-3 предложения)","allowedDirectionMode":"BOTH|SHORT_PREFERRED|LONG_PREFERRED|DEFENSE_ONLY","blockedSymbols":[],"activeComboIds":["id1","id2","id3","id4"],"mutations":[{"agentId":"id","reason":"причина","confidenceThresholdDelta":0.01,"riskPerTradePct":0.95,"targetTpPct":2.75}]}',
-    '3) В activeComboIds обязательно включи от 3 до 5 реально существующих agentId из списка выше (минимум 3!), строго соответствующих событию primaryEvent и микроструктуре.',
+    '2) Формат JSON: {"summary":"краткий синтез дебата Бык vs Медведь (2-3 предложения)","allowedDirectionMode":"BOTH|SHORT_PREFERRED|LONG_PREFERRED|DEFENSE_ONLY","blockedSymbols":[],"activeComboIds":["id1","id2","id3"],"mutations":[{"agentId":"id","reason":"причина","confidenceThresholdDelta":0.01,"riskPerTradePct":0.95,"targetTpPct":2.75}]}',
+    '3) В activeComboIds обязательно включи ровно 3 реально существующих agentId из списка выше (без распыления на 4–5+ ботов), строго соответствующих событию primaryEvent и микроструктуре.',
     '4) Поле blockedSymbols оставь пустым [], если по монете нет критических негативных новостей (взлом/делистинг/иск SEC) или явного перекоса толпы >75%. Не блокируй BTCUSDT, ETHUSDT, XAUUSDT без критического риска.',
   ].join('\n');
 }
@@ -1184,7 +1187,7 @@ export function parseAiConductorResponse(
               .map((x: unknown) => String(x || '').trim())
               .filter((id: string) => validIds.has(id))
           )
-        ).slice(0, 5) as string[]
+        ).slice(0, 3) as string[]
       : [];
 
     if (comboIds.length < 2) {
@@ -1327,7 +1330,7 @@ export function applyDeterministicEvolutionFallback(
 ): AiConductorDecision {
   const ranked = rankStrategiesForSnapshot(snapshot, strategies);
 
-  const activeComboIds = ranked.slice(0, 4).map((s) => s.agentId);
+  const activeComboIds = ranked.slice(0, 3).map((s) => s.agentId);
 
   const mutations: StrategyMutationAction[] = [];
   for (const s of strategies) {
@@ -1356,7 +1359,7 @@ export function applyDeterministicEvolutionFallback(
   }
 
   const activeNames = ranked
-    .slice(0, 4)
+    .slice(0, 3)
     .map((s) => s.name.split('·')[0].trim())
     .join(', ');
 
@@ -1369,7 +1372,7 @@ export function applyDeterministicEvolutionFallback(
     latencyMs: meta?.latencyMs ?? 0,
     primaryEvent: snapshot.primaryEvent,
     eventLabelRu: snapshot.eventLabelRu,
-    summary: `Событие «${snapshot.eventLabelRu}» (${allowedDirectionMode}, BTC ${snapshot.btcChange24hPct >= 0 ? '+' : ''}${snapshot.btcChange24hPct.toFixed(1)}%, широта ${snapshot.marketBreadthPct.toFixed(0)}%). Выбрана связка из 4 стратегий: ${activeNames}.${mutations.length > 0 ? ` Скорректировано стратегий: ${mutations.length}.` : ''}`,
+    summary: `Событие «${snapshot.eventLabelRu}» (${allowedDirectionMode}, BTC ${snapshot.btcChange24hPct >= 0 ? '+' : ''}${snapshot.btcChange24hPct.toFixed(1)}%, широта ${snapshot.marketBreadthPct.toFixed(0)}%). Выбрана сфокусированная связка из 3 стратегий: ${activeNames}.${mutations.length > 0 ? ` Скорректировано стратегий: ${mutations.length}.` : ''}`,
     allowedDirectionMode,
     blockedSymbols: [],
     activeComboIds,
@@ -1404,18 +1407,25 @@ export function applyConductorDecisionToAgents<
     }
 
     const mut = mutationMap.get(agent.agentId);
-    if (!mut && agent.brain && agent.brain.confidenceThreshold > 0.29) {
-      agent.brain.confidenceThreshold = 0.29;
-      updatedCount++;
+    if (!mut && agent.brain) {
+      if (agent.brain.confidenceThreshold > 0.29) {
+        agent.brain.confidenceThreshold = 0.29;
+        updatedCount++;
+      } else if (agent.brain.confidenceThreshold < 0.25) {
+        agent.brain.confidenceThreshold = 0.26;
+        updatedCount++;
+      }
     }
     if (mut) {
       if (!agent.brain) continue;
       if (typeof mut.confidenceThresholdDelta === 'number') {
         agent.brain.confidenceThreshold = Number(
-          clampNum(agent.brain.confidenceThreshold + mut.confidenceThresholdDelta, 0.16, 0.29).toFixed(3)
+          clampNum(agent.brain.confidenceThreshold + mut.confidenceThresholdDelta, 0.25, 0.29).toFixed(3)
         );
       } else if (agent.brain.confidenceThreshold > 0.29) {
         agent.brain.confidenceThreshold = 0.29;
+      } else if (agent.brain.confidenceThreshold < 0.25) {
+        agent.brain.confidenceThreshold = 0.26;
       }
       if (typeof mut.riskPerTradePct === 'number') {
         agent.riskPerTradePct = Number(clampNum(mut.riskPerTradePct, 0.65, 1.05).toFixed(2));

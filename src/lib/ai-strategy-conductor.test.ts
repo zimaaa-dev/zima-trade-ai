@@ -219,7 +219,6 @@ test('parseAiConductorResponse validates Ollama JSON, strips fences, filters unk
     'strat-btc-bounce-hunter',
     'agent-lgbm-nightly',
     'strat-crowd-contrarian',
-    'strat-gold-safe-haven',
   ]);
   assert.equal(parsed.mutations.length, 1);
   // Clamped safely inside [ -0.03, 0.03 ], [ 0.65, 1.05 ], and [ 2.2, 3.5 ]
@@ -277,7 +276,7 @@ test('applyDeterministicEvolutionFallback and applyConductorDecisionToAgents upd
 
   const fallback = applyDeterministicEvolutionFallback(snapshot, perfList, { nowTs: 1795271000000 });
   assert.equal(fallback.source, 'QUANT_FALLBACK');
-  assert.equal(fallback.activeComboIds.length, 4);
+  assert.equal(fallback.activeComboIds.length, 3);
   assert.ok(fallback.activeComboIds.includes('strat-btc-bounce-hunter'));
   assert.ok(!fallback.activeComboIds.includes('strat-trend-flush-rider'));
 
@@ -288,11 +287,11 @@ test('applyDeterministicEvolutionFallback and applyConductorDecisionToAgents upd
   const mutatedBot = agents.find((a) => a.agentId === 'agent-onnx-ppo-v2')!;
   assert.equal(mutatedBot.mutationCount, 1);
   assert.ok(mutatedBot.riskPerTradePct < 1.4);
-  assert.ok(mutatedBot.brain.confidenceThreshold > 0.2);
+  assert.ok(mutatedBot.brain.confidenceThreshold >= 0.25 && mutatedBot.brain.confidenceThreshold <= 0.29);
   assert.ok(mutatedBot.lastMutatedReason);
 
   const enabledCount = agents.filter((a) => a.isEnabled).length;
-  assert.equal(enabledCount, 4);
+  assert.equal(enabledCount, 3);
 
   // Repeated fallback cycle WITHOUT any new closed trade must NOT mutate again
   const perfAfterMutation: StrategyPerformanceInput[] = agents.map((a) => ({
@@ -325,7 +324,8 @@ test('resolveCorrelationCapBySlots and evaluateStalePositionExit prevent multi-d
   assert.equal(resolveCorrelationCapBySlots(4, false), 3);
   assert.equal(resolveCorrelationCapBySlots(4, true), 2);
   assert.equal(resolveCorrelationCapBySlots(3, true), 2);
-  assert.equal(resolveCorrelationCapBySlots(2, false), 2);
+  assert.equal(resolveCorrelationCapBySlots(2, false), 1);
+  assert.equal(resolveCorrelationCapBySlots(2, true), 1);
 
   const now = 1795341600000;
   // 18h held ETHUSDT in micro-TP zone (+0.28%) must NOT close in a micro-TP

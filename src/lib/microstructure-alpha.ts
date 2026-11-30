@@ -418,7 +418,8 @@ export function evaluateMetaLabelQualityGate(params: {
 
   const dir = side === 'LONG' ? 1 : -1;
   const signalExcess = Math.max(0, Math.abs(compositeScore) - Math.max(0.14, confidenceThreshold));
-  let logit = 0.02 + signalExcess * 3.1; // base ~0.505..0.68 depending on margin above threshold
+  // Calibrated baseline: borderline noise (signalExcess ~0.01) starts below 0.50 and requires real confirmation
+  let logit = -0.18 + signalExcess * 3.4;
 
   // 1. Execution friction vs TP target (Triple-Barrier cost ratio)
   const roundTripCostPct = (spreadBps / 10000) * 100 + 0.08;
@@ -438,9 +439,24 @@ export function evaluateMetaLabelQualityGate(params: {
 
   const famLower = strategyFamily.toLowerCase();
   const isBreakoutOrMomentum =
-    famLower.includes('breakout') || famLower.includes('momentum') || famLower.includes('trend') || famLower.includes('squeeze');
+    famLower.includes('breakout') ||
+    famLower.includes('momentum') ||
+    famLower.includes('trend') ||
+    famLower.includes('squeeze') ||
+    famLower.includes('rotation');
   const isMeanRev =
     famLower.includes('mean') || famLower.includes('bounce') || famLower.includes('crowd') || famLower.includes('fade');
+
+  // Strict CHOP_SIDEWAYS quiet-market guard: block trend/breakout/momentum whipsaws completely unless confirmed by direct TG channel alpha
+  if (quantRegime === 'CHOP_SIDEWAYS' && isBreakoutOrMomentum && !hasDirectChannelSignal) {
+    const blockedProb = Number((1 / (1 + Math.exp(-(logit - 0.85)))).toFixed(3));
+    return {
+      passed: false,
+      metaProbability: blockedProb,
+      thresholdUsed: 0.62,
+      reason: `Chop Guard [CHOP_SIDEWAYS]: стратегия «${strategyFamily || 'Momentum/Breakout'}» отключена во флэте для защиты от ложных пробоев.`,
+    };
+  }
 
   // Toxic flow penalizes counter-trend catching severely
   if (vpin >= 0.72 && isMeanRev && ofiAlign < 0.1) {
@@ -449,43 +465,43 @@ export function evaluateMetaLabelQualityGate(params: {
 
   // 4. Regime compatibility (HMM switch)
   if (quantRegime === 'CHOP_SIDEWAYS' && isBreakoutOrMomentum) {
-    logit -= 0.28;
+    logit -= 0.38;
   } else if (quantRegime === 'LIQUIDATION_CHAOS' && isMeanRev && cvdDivergence === 'NONE') {
     logit -= 0.34;
   } else if (quantRegime === 'QUIET_TREND' && isBreakoutOrMomentum) {
-    logit += 0.16;
+    logit += 0.14;
   }
 
   // 5. OI x CVD matrix alignment
   if (side === 'LONG') {
     if (oiQuadrant === 'TRUE_BULL_BUILD' || cvdDivergence === 'BULLISH_ABSORPTION') logit += 0.28;
-    if (oiQuadrant === 'SHORT_SQUEEZE_TRAP') logit -= 0.38;
+    if (oiQuadrant === 'SHORT_SQUEEZE_TRAP') logit -= 0.42;
   } else {
     if (oiQuadrant === 'AGGRESSIVE_SHORT_BUILD' || cvdDivergence === 'BEARISH_DISTRIBUTION') logit += 0.28;
-    if (oiQuadrant === 'TRUE_BULL_BUILD') logit -= 0.32;
+    if (oiQuadrant === 'TRUE_BULL_BUILD') logit -= 0.36;
   }
 
   // 6. Volatility sanity: dead market (<0.45% ATR) makes 2.7% TP unreachable before vertical time-stop
   if (atrPct < 0.45) {
-    logit -= 0.32;
+    logit -= 0.35;
   }
 
   // 7. Recent empirical feedback on this direction
   if (typeof recentSideWinRatePct === 'number' && Number.isFinite(recentSideWinRatePct)) {
-    if (recentSideWinRatePct < 32) logit -= 0.22;
+    if (recentSideWinRatePct < 32) logit -= 0.25;
     else if (recentSideWinRatePct >= 58) logit += 0.18;
   }
 
   if (hasDirectChannelSignal) {
-    logit += 0.25;
+    logit += 0.28;
   }
 
   const metaProbability = Number((1 / (1 + Math.exp(-logit))).toFixed(3));
   const thresholdUsed = hasDirectChannelSignal
-    ? 0.45
-    : quantRegime === 'CHOP_SIDEWAYS' && isBreakoutOrMomentum
-    ? 0.54
-    : 0.5;
+    ? 0.5
+    : quantRegime === 'CHOP_SIDEWAYS'
+    ? 0.62
+    : 0.56;
 
   const passed = metaProbability >= thresholdUsed;
   return {

@@ -160,6 +160,41 @@ test('classifyQuantMarketRegime and evaluateMetaLabelQualityGate filter weak cho
   });
   assert.equal(strongAligned.passed, true);
   assert.ok(strongAligned.metaProbability >= 0.65);
+
+  // Neutral/borderline setup without flow confirmation must be rejected (never pass at ~50.5%)
+  const borderlineNoise = evaluateMetaLabelQualityGate({
+    side: 'LONG',
+    compositeScore: 0.28,
+    confidenceThreshold: 0.27,
+    spreadBps: 2.0,
+    targetTpPct: 2.8,
+    atrPct: 1.4,
+    mtfAlignmentScore: 0.0,
+    oiQuadrant: 'NEUTRAL',
+    vpin: 0.45,
+    ofiNormalized: 0.02,
+    quantRegime: 'QUIET_TREND',
+    strategyFamily: 'L2 Orderflow',
+  });
+  assert.equal(borderlineNoise.passed, false);
+
+  // Even a seemingly positive momentum breakout must be blocked in CHOP_SIDEWAYS without TG alpha
+  const chopMomentumBlocked = evaluateMetaLabelQualityGate({
+    side: 'LONG',
+    compositeScore: 0.36,
+    confidenceThreshold: 0.27,
+    spreadBps: 1.5,
+    targetTpPct: 2.9,
+    atrPct: 1.6,
+    mtfAlignmentScore: 0.4,
+    oiQuadrant: 'TRUE_BULL_BUILD',
+    vpin: 0.42,
+    ofiNormalized: 0.25,
+    quantRegime: 'CHOP_SIDEWAYS',
+    strategyFamily: 'Momentum Breakout',
+  });
+  assert.equal(chopMomentumBlocked.passed, false);
+  assert.match(chopMomentumBlocked.reason || '', /Chop Guard/);
 });
 
 test('computeBetaRelativeStrength and buildPostOnlyMakerPlan calculate residual alpha and passive maker prices', () => {
