@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   STRATEGY_CATALOG_14,
   detectActiveMarketEvents,
+  computeLiveBtcImpulseMetrics,
   evaluateBtcBounceShortVeto,
+  evaluateConsecutiveLossGuard,
   evaluateSameDirectionCorrelationCap,
   evaluateStrategyDirectionBias,
   evaluateStalePositionExit,
@@ -218,9 +220,9 @@ test('parseAiConductorResponse validates Ollama JSON, strips fences, filters unk
     'strat-gold-safe-haven',
   ]);
   assert.equal(parsed.mutations.length, 1);
-  // Clamped safely inside [ -0.03, 0.03 ], [ 0.8, 1.5 ], and [ 2.2, 3.5 ]
+  // Clamped safely inside [ -0.03, 0.03 ], [ 0.65, 1.05 ], and [ 2.2, 3.5 ]
   assert.equal(parsed.mutations[0].confidenceThresholdDelta, 0.03);
-  assert.equal(parsed.mutations[0].riskPerTradePct, 0.8);
+  assert.equal(parsed.mutations[0].riskPerTradePct, 0.65);
   assert.equal(parsed.mutations[0].targetTpPct, 3.5);
 });
 
@@ -509,9 +511,9 @@ test('evaluateUnifiedTradePolicy & evaluateCounterTrendDefenseExit enforce Rules
   assert.equal(blockedCriticalNews.allowed, false);
   assert.equal(blockedCriticalNews.vetoSource, 'NEWS');
 
-  // 4. Open counter-trend LONG in MARKET_FLUSH_SHORT blocks DCA and exits gracefully only once meaningful profit (+0.95%) is reached after >=30m
+  // 4. Open counter-trend LONG in MARKET_FLUSH_SHORT blocks DCA, keeps normal winning trades (+0.95%) open for BE/Trail/TP, and only exits early on verified critical symbol risk news
   const now = 1795456989000;
-  const softExitDefense = evaluateCounterTrendDefenseExit({
+  const normalWinnerHold = evaluateCounterTrendDefenseExit({
     symbol: 'DOTUSDT',
     side: 'LONG',
     entryPrice: 1.0,
@@ -520,8 +522,21 @@ test('evaluateUnifiedTradePolicy & evaluateCounterTrendDefenseExit enforce Rules
     nowTs: now,
     primaryEvent: 'MARKET_FLUSH_SHORT',
   });
-  assert.equal(softExitDefense.blockDca, true);
-  assert.equal(softExitDefense.shouldExit, true);
+  assert.equal(normalWinnerHold.blockDca, true);
+  assert.equal(normalWinnerHold.shouldExit, false);
+
+  const criticalNewsUnload = evaluateCounterTrendDefenseExit({
+    symbol: 'DOTUSDT',
+    side: 'LONG',
+    entryPrice: 1.0,
+    currentPrice: 1.0025,
+    openedAt: now - 35 * 60000,
+    nowTs: now,
+    primaryEvent: 'MARKET_FLUSH_SHORT',
+    hasCriticalRiskNewsOnSymbol: true,
+  });
+  assert.equal(criticalNewsUnload.blockDca, true);
+  assert.equal(criticalNewsUnload.shouldExit, true);
 
   // Micro-profit (+0.30%) must NOT panic-close into a micro-TP
   const microFeeZoneDefense = evaluateCounterTrendDefenseExit({
@@ -686,4 +701,116 @@ test('no simultaneous LONG+SHORT deadlock in [3.5..5.0] bps zone and blockedSymb
   for (const ag of stuckAgents) {
     assert.ok(ag.brain.confidenceThreshold <= 0.29);
   }
+});
+
+test('computeLiveBtcImpulseMetrics and evaluateBtcBounceShortVeto catch live unclosed short squeezes immediately', () => {
+  const impulse = computeLiveBtcImpulseMetrics({
+    bars15m: [
+      { open: 67000, close: 66950 },
+      { open: 66950, close: 67100 }, // active candle opened at 66950
+    ],
+    livePrice: 67320, // +0.55% squeeze on live candle before 15m close!
+  });
+  assert.ok(impulse.currentCandlePct >= 0.50);
+  assert.ok(impulse.maxUpImpulsePct >= 0.50);
+
+  const liveSqueezeVeto = evaluateBtcBounceShortVeto({
+    symbol: 'BCHUSDT',
+    side: 'SHORT',
+    btcEmaTrendBps: -2.0, // closed EMA still negative!
+    btcVwapDevPct: -0.15,
+    btcLiveUpImpulsePct: impulse.maxUpImpulsePct,
+    primaryEvent: 'MARKET_FLUSH_SHORT',
+  });
+  assert.equal(liveSqueezeVeto.allowed, false);
+  assert.match(liveSqueezeVeto.reason || '', /Live Squeeze Guard/);
+
+  const cooldownVeto = evaluateBtcBounceShortVeto({
+    symbol: 'BCHUSDT',
+    side: 'SHORT',
+    btcEmaTrendBps: -2.0,
+    btcVwapDevPct: -0.15,
+    btcLiveUpImpulsePct: 0.05,
+    btcSqueezePauseActive: true,
+  });
+  assert.equal(cooldownVeto.allowed, false);
+  assert.match(cooldownVeto.reason || '', /Cooldow|Cooldown/i);
+
+  // XAUUSDT remains exempt from crypto squeeze veto
+  const goldAllowed = evaluateBtcBounceShortVeto({
+    symbol: 'XAUUSDT',
+    side: 'SHORT',
+    btcEmaTrendBps: 0,
+    btcVwapDevPct: 0,
+    btcLiveUpImpulsePct: 1.2,
+    btcSqueezePauseActive: true,
+  });
+  assert.equal(goldAllowed.allowed, true);
+});
+
+test('evaluateConsecutiveLossGuard enforces 2-loss direction pause (45m), 3-loss global pause (60m), and resets on profit', () => {
+  const now = 1_795_600_000_000;
+
+  // 2 consecutive SHORT losses within 10 minutes -> SHORT blocked (45m), LONG still allowed
+  const twoShortLosses = [
+    { side: 'SHORT' as const, netPnlUsdt: -1.92, closedAt: now - 5 * 60_000 },
+    { side: 'SHORT' as const, netPnlUsdt: -2.50, closedAt: now - 15 * 60_000 },
+    { side: 'LONG' as const, netPnlUsdt: 2.80, closedAt: now - 40 * 60_000 },
+  ];
+  const shortBlocked = evaluateConsecutiveLossGuard({
+    side: 'SHORT',
+    closedTrades: twoShortLosses,
+    nowTs: now,
+  });
+  assert.equal(shortBlocked.allowed, false);
+  assert.equal(shortBlocked.guardType, 'DIRECTION_STREAK');
+
+  const longStillOk = evaluateConsecutiveLossGuard({
+    side: 'LONG',
+    closedTrades: twoShortLosses,
+    nowTs: now,
+  });
+  assert.equal(longStillOk.allowed, true);
+
+  // 3 consecutive losses overall -> BOTH directions blocked for 60m
+  const threeGlobalLosses = [
+    { side: 'LONG' as const, netPnlUsdt: -2.20, closedAt: now - 10 * 60_000 },
+    { side: 'SHORT' as const, netPnlUsdt: -1.90, closedAt: now - 20 * 60_000 },
+    { side: 'SHORT' as const, netPnlUsdt: -2.10, closedAt: now - 30 * 60_000 },
+  ];
+  const globalBlockLong = evaluateConsecutiveLossGuard({
+    side: 'LONG',
+    closedTrades: threeGlobalLosses,
+    nowTs: now,
+  });
+  assert.equal(globalBlockLong.allowed, false);
+  assert.equal(globalBlockLong.guardType, 'GLOBAL_STREAK');
+
+  // After 61m cooldown expires, entries resume; or a new winning trade breaks the streak immediately
+  const afterCooldown = evaluateConsecutiveLossGuard({
+    side: 'LONG',
+    closedTrades: threeGlobalLosses,
+    nowTs: now + 52 * 60_000, // 62m after most recent loss
+  });
+  assert.equal(afterCooldown.allowed, true);
+
+  const afterLongWinGlobalReset = evaluateConsecutiveLossGuard({
+    side: 'LONG',
+    closedTrades: [
+      { side: 'LONG' as const, netPnlUsdt: 3.10, closedAt: now - 2 * 60_000 },
+      ...threeGlobalLosses,
+    ],
+    nowTs: now,
+  });
+  assert.equal(afterLongWinGlobalReset.allowed, true);
+
+  const afterShortWinDirReset = evaluateConsecutiveLossGuard({
+    side: 'SHORT',
+    closedTrades: [
+      { side: 'SHORT' as const, netPnlUsdt: 3.10, closedAt: now - 2 * 60_000 },
+      ...twoShortLosses,
+    ],
+    nowTs: now,
+  });
+  assert.equal(afterShortWinDirReset.allowed, true);
 });

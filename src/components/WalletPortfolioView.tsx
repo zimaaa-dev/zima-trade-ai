@@ -822,14 +822,14 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({ onRefr
 
         {/* 4 Real-Time Risk Firewall Threshold Gauges */}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
-          {/* Gauge 1: MAX_DAILY_DRAWDOWN (-5.0% Kill-Switch) */}
+          {/* Gauge 1: MAX_DAILY_DRAWDOWN (-3.0% Kill-Switch, -1.8% Yellow Throttle) */}
           {(() => {
             const ddPct = riskTelemetry?.drawdown.dailyDrawdownPct ?? 0;
-            const warnPct = riskTelemetry?.drawdown.warningDrawdownPct ?? 3.0;
-            const limitPct = riskTelemetry?.drawdown.maxDailyDrawdownLimitPct ?? 5.0;
+            const warnPct = riskTelemetry?.drawdown.warningDrawdownPct ?? 1.8;
+            const limitPct = riskTelemetry?.drawdown.maxDailyDrawdownLimitPct ?? 3.0;
             const prox = riskTelemetry?.drawdown.proximityPct ?? 0;
             const remUsdt = riskTelemetry?.drawdown.remainingDrawdownBufferUsdt ?? 500;
-            const isCrit = ddPct >= 4.2 || riskTelemetry?.drawdown.isKillSwitchActive;
+            const isCrit = ddPct >= limitPct * 0.85 || riskTelemetry?.drawdown.isKillSwitchActive;
             const isWarn = !isCrit && ddPct >= warnPct;
 
             return (
@@ -1361,8 +1361,8 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({ onRefr
         timeWindow={timeWindow}
         onTimeWindowChange={setTimeWindow}
         botFilter={botFilter}
-        warningDrawdownPct={riskTelemetry?.drawdown.warningDrawdownPct ?? 3.0}
-        maxDailyDrawdownLimitPct={riskTelemetry?.drawdown.maxDailyDrawdownLimitPct ?? 5.0}
+        warningDrawdownPct={riskTelemetry?.drawdown.warningDrawdownPct ?? 1.8}
+        maxDailyDrawdownLimitPct={riskTelemetry?.drawdown.maxDailyDrawdownLimitPct ?? 3.0}
         isKillSwitchActive={riskTelemetry?.drawdown.isKillSwitchActive ?? false}
       />
 

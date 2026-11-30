@@ -242,6 +242,8 @@ import {
   getMskSessionRiskProfile,
   evaluateMacroNewsWindow,
   evaluateCrowdLongShortGuard,
+  getMskDayWindow,
+  evaluateRealTimeDrawdownControl,
   type OrderbookL2,
   type InstrumentRules,
 } from './src/lib/engine-math.ts';
@@ -315,6 +317,9 @@ import {
   evaluateStalePositionExit,
   evaluateUnifiedTradePolicy,
   evaluateCounterTrendDefenseExit,
+  computeLiveBtcImpulseMetrics,
+  evaluateBtcBounceShortVeto,
+  evaluateConsecutiveLossGuard,
   resolveDefaultDirectionModeForEvent,
   resolveCorrelationCapBySlots,
   buildAiConductorPrompt,
@@ -858,6 +863,11 @@ interface AppSystemState {
   tradingCapitalCapUsdt: number | null;
   rolling24hPnlUsdt: number;
   totalRealizedPnlUsdt: number;
+  dailyPeakPnlUsdt?: number;
+  dailyPeakMskDate?: string;
+  drawdownThrottleLevel?: 'NORMAL' | 'YELLOW_THROTTLE' | 'KILL_SWITCH';
+  btcSqueezeShortPauseUntilTs?: number;
+  btcDumpLongPauseUntilTs?: number;
   activePositions: any[];
   limitOrdersQueue: any[];
   pings: { bybit: number; okx: number; mexc: number };
@@ -982,6 +992,11 @@ const systemState: AppSystemState = {
   tradingCapitalCapUsdt: process.env.OKX_DEMO_TRADING !== 'false' ? 300.0 : null,
   rolling24hPnlUsdt: 0.0,
   totalRealizedPnlUsdt: 0.0,
+  dailyPeakPnlUsdt: 0.0,
+  dailyPeakMskDate: getMskDayWindow().mskDateKey,
+  drawdownThrottleLevel: 'NORMAL',
+  btcSqueezeShortPauseUntilTs: 0,
+  btcDumpLongPauseUntilTs: 0,
   pings: { bybit: 24, okx: 32, mexc: 31 },
   botTradingEnabled: true,
   nightModeEnabled: true,
@@ -1260,6 +1275,11 @@ function buildPersistPayload() {
     tradingCapitalCapUsdt: systemState.tradingCapitalCapUsdt,
     rolling24hPnlUsdt: systemState.rolling24hPnlUsdt,
     totalRealizedPnlUsdt: systemState.totalRealizedPnlUsdt,
+    dailyPeakPnlUsdt: systemState.dailyPeakPnlUsdt || 0,
+    dailyPeakMskDate: systemState.dailyPeakMskDate || getMskDayWindow().mskDateKey,
+    drawdownThrottleLevel: systemState.drawdownThrottleLevel || 'NORMAL',
+    btcSqueezeShortPauseUntilTs: systemState.btcSqueezeShortPauseUntilTs || 0,
+    btcDumpLongPauseUntilTs: systemState.btcDumpLongPauseUntilTs || 0,
     isKillSwitchActive: systemState.isKillSwitchActive,
     killSwitchTriggerReason: systemState.killSwitchTriggerReason,
     killSwitchAutoTriggered: Boolean(systemState.killSwitchAutoTriggered),
@@ -1559,6 +1579,25 @@ function loadPersistedState(): void {
       systemState.dcaEnabled = false;
       systemState.runtimePhase = systemState.mode === 'LIVE' && systemState.activeExchange === 'OKX' ? 'RECOVERY' : 'READY';
       if (typeof parsed.lastUnblockedAt === 'number') systemState.lastUnblockedAt = parsed.lastUnblockedAt;
+      if (typeof parsed.dailyPeakPnlUsdt === 'number' && Number.isFinite(parsed.dailyPeakPnlUsdt)) {
+        systemState.dailyPeakPnlUsdt = parsed.dailyPeakPnlUsdt;
+      }
+      if (typeof parsed.dailyPeakMskDate === 'string' && parsed.dailyPeakMskDate.length === 10) {
+        systemState.dailyPeakMskDate = parsed.dailyPeakMskDate;
+      }
+      if (
+        parsed.drawdownThrottleLevel === 'NORMAL' ||
+        parsed.drawdownThrottleLevel === 'YELLOW_THROTTLE' ||
+        parsed.drawdownThrottleLevel === 'KILL_SWITCH'
+      ) {
+        systemState.drawdownThrottleLevel = parsed.drawdownThrottleLevel;
+      }
+      if (typeof parsed.btcSqueezeShortPauseUntilTs === 'number') {
+        systemState.btcSqueezeShortPauseUntilTs = parsed.btcSqueezeShortPauseUntilTs;
+      }
+      if (typeof parsed.btcDumpLongPauseUntilTs === 'number') {
+        systemState.btcDumpLongPauseUntilTs = parsed.btcDumpLongPauseUntilTs;
+      }
       if (typeof parsed.isKillSwitchActive === 'boolean' && !isLegacy10k) {
         systemState.isKillSwitchActive = parsed.isKillSwitchActive;
       } else {
@@ -1591,6 +1630,11 @@ function loadPersistedState(): void {
         systemState.closedTrades = [];
         systemState.totalRealizedPnlUsdt = 0.0;
         systemState.rolling24hPnlUsdt = 0.0;
+        systemState.dailyPeakPnlUsdt = 0.0;
+        systemState.dailyPeakMskDate = getMskDayWindow().mskDateKey;
+        systemState.drawdownThrottleLevel = 'NORMAL';
+        systemState.btcSqueezeShortPauseUntilTs = 0;
+        systemState.btcDumpLongPauseUntilTs = 0;
         systemState.lastUnblockedAt = Date.now();
         systemState.walletLedger = [
           {
@@ -1930,11 +1974,13 @@ function loadPersistedState(): void {
               !hasRunawayLegacyMutations
                 ? saved.tpSlRatio
                 : spec.tpSlRatio,
-            riskPerTradePct: hasRunawayLegacyMutations
-              ? spec.riskPerTradePct
-              : typeof saved.riskPerTradePct === 'number'
-              ? saved.riskPerTradePct
-              : spec.riskPerTradePct,
+            riskPerTradePct:
+              hasRunawayLegacyMutations ||
+              typeof saved.riskPerTradePct !== 'number' ||
+              saved.riskPerTradePct > 1.05 ||
+              saved.riskPerTradePct < 0.65
+                ? spec.riskPerTradePct
+                : saved.riskPerTradePct,
             mutationCount: hasRunawayLegacyMutations ? 1 : rawMutationCount,
             leverage:
               typeof saved.leverage === 'number' && saved.leverage >= 2 && saved.leverage <= 5
@@ -5206,6 +5252,52 @@ async function fetchRealBybitKlines(symbol: string, interval: string = '5', limi
   return fallbackBars;
 }
 
+function computeSystemRealTimeDrawdownState(nowTs: number = Date.now()) {
+  const { mskDateKey, mskMidnightTs } = getMskDayWindow(nowTs);
+  if (systemState.dailyPeakMskDate !== mskDateKey) {
+    systemState.dailyPeakMskDate = mskDateKey;
+    systemState.dailyPeakPnlUsdt = 0;
+  }
+
+  const cutoff = Math.max(mskMidnightTs, systemState.lastUnblockedAt || 0);
+  const realizedDailyPnlUsdt = systemState.closedTrades
+    .filter((t) => (t.closedAt || 0) >= cutoff)
+    .reduce((acc, t) => acc + (Number(t.netPnlUsdt) || 0), 0);
+
+  let unrealizedPnlUsdt = 0;
+  if (Array.isArray(systemState.activePositions) && systemState.activePositions.length > 0) {
+    unrealizedPnlUsdt = systemState.activePositions.reduce(
+      (acc, p) => acc + (Number(p?.unrealizedPnl) || 0),
+      0
+    );
+  } else if (
+    systemState.mode === 'LIVE' &&
+    systemState.activeExchange === 'OKX' &&
+    Array.isArray(systemState.okxCachedOpenPositions)
+  ) {
+    unrealizedPnlUsdt = systemState.okxCachedOpenPositions.reduce(
+      (acc, p) => acc + (Number(p?.uplUsdt) || 0),
+      0
+    );
+  }
+
+  const killThresholdPct =
+    systemState.mode === 'LIVE' && systemState.okxDemoTrading === false ? 2.0 : 3.0;
+
+  const ddCtrl = evaluateRealTimeDrawdownControl({
+    capitalUsdt: systemState.capitalUsdt,
+    realizedDailyPnlUsdt,
+    unrealizedPnlUsdt,
+    dailyPeakPnlUsdt: systemState.dailyPeakPnlUsdt || 0,
+    yellowThresholdPct: 1.8,
+    killThresholdPct,
+  });
+
+  systemState.dailyPeakPnlUsdt = ddCtrl.updatedDailyPeakPnlUsdt;
+  systemState.drawdownThrottleLevel = ddCtrl.level;
+  return ddCtrl;
+}
+
 function syncDrawdownAndAutoRecovery(): void {
   try {
     recalculateRolling24hPnl();
@@ -5213,6 +5305,7 @@ function syncDrawdownAndAutoRecovery(): void {
     // protect against calculation errors
   }
   try {
+    const ddCtrl = computeSystemRealTimeDrawdownState();
     if (systemState.isKillSwitchActive && systemState.killSwitchAutoTriggered) {
       const recovery = evaluateAutoKillSwitchRecovery({
         isKillSwitchActive: systemState.isKillSwitchActive,
@@ -5220,7 +5313,8 @@ function syncDrawdownAndAutoRecovery(): void {
         triggeredAt: systemState.killSwitchTriggeredAt ?? null,
         nowTs: Date.now(),
         capitalUsdt: systemState.capitalUsdt,
-        rolling24hPnlUsdt: systemState.rolling24hPnlUsdt,
+        rolling24hPnlUsdt: ddCtrl.effectiveDailyPnlUsdt,
+        safeRecoveryPct: -1.5,
       });
       if (recovery.shouldRecover) {
         systemState.isKillSwitchActive = false;
@@ -5229,6 +5323,8 @@ function syncDrawdownAndAutoRecovery(): void {
         systemState.killSwitchTriggerReason = null;
         systemState.lastUnblockedAt = Date.now();
         systemState.rolling24hPnlUsdt = 0.0;
+        systemState.dailyPeakPnlUsdt = 0.0;
+        systemState.drawdownThrottleLevel = 'NORMAL';
         emitAppNotification({
           category: 'KILL_SWITCH',
           severity: 'SUCCESS',
@@ -5247,19 +5343,42 @@ function syncDrawdownAndAutoRecovery(): void {
       }
     }
 
-    const dd = evaluateDailyDrawdownKillSwitch(systemState.capitalUsdt, systemState.rolling24hPnlUsdt);
-    if (dd.isKillSwitchActive && !systemState.isKillSwitchActive) {
+    if (ddCtrl.shouldTriggerKillSwitch && !systemState.isKillSwitchActive) {
       systemState.isKillSwitchActive = true;
       systemState.killSwitchAutoTriggered = true;
       systemState.killSwitchTriggeredAt = Date.now();
-      systemState.killSwitchTriggerReason = `Auto-triggered: 24h Drawdown ${dd.drawdownPct.toFixed(2)}% breached -5.0% threshold`;
+      systemState.killSwitchTriggerReason = `Auto-triggered: ${
+        ddCtrl.reason || `Real-time equity drawdown ${ddCtrl.worstDrawdownPct.toFixed(2)}% breached limit`
+      }`;
+      recordRiskEvent({
+        severity: 'CRITICAL',
+        code: 'REALTIME_DRAWDOWN_KILL_SWITCH',
+        symbol: 'PORTFOLIO',
+        reason: systemState.killSwitchTriggerReason,
+        actionTaken: 'KILL_SWITCH_TRIGGERED',
+      });
+      addBotLog({
+        botId: 'agent-risk-firewall',
+        botName: 'Риск-Файрвол',
+        action: 'RISK_GUARD',
+        symbol: 'DRAWDOWN',
+        message: `🚨 СТОП-КРАН: ${ddCtrl.reason || systemState.killSwitchTriggerReason}`,
+        rttMs: systemState.activeExchange === 'OKX' ? systemState.pings.okx : systemState.pings.bybit,
+      });
       emitAppNotification({
         category: 'KILL_SWITCH',
         severity: 'CRITICAL',
-        title: '🚨 Авто-Стоп-Кран (24ч просадка)',
+        title: '🚨 Авто-Стоп-Кран (просадка в реальном времени)',
         message: `${systemState.killSwitchTriggerReason}. Авто-восстановление после охлаждения (3–8 ч).`,
         isUrgent: true,
       });
+      dispatchTelegramNotification({
+        category: 'KILL_SWITCH',
+        title: '🚨 АВТО-СТОП-КРАН (ПРОСАДКА ЭКВИТИ)',
+        htmlBody: `${ddCtrl.reason || systemState.killSwitchTriggerReason}\n• Просадка от старта дня: <b>${ddCtrl.drawdownFromStartPct.toFixed(2)}%</b> · От пика дня: <b>${ddCtrl.drawdownFromPeakPct.toFixed(2)}%</b>\n• Новые входы остановлены, открытые позиции продолжают сопровождаться по SL/TP.`,
+        plainPreview: systemState.killSwitchTriggerReason,
+        isManualOrUrgent: true,
+      }).catch(() => {});
       savePersistedState(true);
     }
   } catch {
@@ -5429,7 +5548,9 @@ function buildFullSystemHealthPayload() {
     capitalUsdt: systemState.capitalUsdt,
     tradingCapitalCapUsdt: systemState.tradingCapitalCapUsdt,
     rolling24hPnlUsdt: systemState.rolling24hPnlUsdt,
-    drawdownPct: systemState.capitalUsdt > 0 ? (systemState.rolling24hPnlUsdt / systemState.capitalUsdt) * 100 : 0,
+    drawdownPct: computeSystemRealTimeDrawdownState().worstDrawdownPct,
+    drawdownLevel: systemState.drawdownThrottleLevel || 'NORMAL',
+    dailyPeakPnlUsdt: systemState.dailyPeakPnlUsdt || 0,
     totalRealizedPnlUsdt: systemState.totalRealizedPnlUsdt,
     periodPnl: calculateMskPeriodBreakdown({
       closedTrades: systemState.closedTrades,
@@ -6061,6 +6182,11 @@ app.post('/api/kill-switch/reset', (_req: Request, res: Response) => {
   systemState.killSwitchTriggerReason = null;
   systemState.lastUnblockedAt = Date.now();
   systemState.rolling24hPnlUsdt = 0.0;
+  systemState.dailyPeakPnlUsdt = 0.0;
+  systemState.dailyPeakMskDate = getMskDayWindow().mskDateKey;
+  systemState.drawdownThrottleLevel = 'NORMAL';
+  systemState.btcSqueezeShortPauseUntilTs = 0;
+  systemState.btcDumpLongPauseUntilTs = 0;
   emitAppNotification({
     category: 'KILL_SWITCH',
     severity: 'SUCCESS',
@@ -7312,12 +7438,29 @@ async function runBotEngineCycle() {
       systemState.okxMarketDataHealthy = cycleMarketGate.allowed;
     }
 
+    const btcLiveImpulse = computeLiveBtcImpulseMetrics({
+      bars15m: cycleBtcKlines,
+      livePrice: priceMap['BTCUSDT'],
+    });
+    if (btcLiveImpulse.maxUpImpulsePct >= 0.45) {
+      systemState.btcSqueezeShortPauseUntilTs = Math.max(
+        systemState.btcSqueezeShortPauseUntilTs || 0,
+        Date.now() + 25 * 60_000
+      );
+    }
+    if (btcLiveImpulse.maxDownImpulsePct <= -0.45) {
+      systemState.btcDumpLongPauseUntilTs = Math.max(
+        systemState.btcDumpLongPauseUntilTs || 0,
+        Date.now() + 25 * 60_000
+      );
+    }
+
     const cycleBtcFeatures =
       cycleBtcBook.bids.length > 0 && cycleBtcBook.asks.length > 0 && cycleBtcKlines.length > 0
         ? extractMarketFeatures({
             bids: cycleBtcBook.bids,
             asks: cycleBtcBook.asks,
-            klines: cycleBtcKlineCheck.closedBars.length >= 15 ? cycleBtcKlineCheck.closedBars : cycleBtcKlines,
+            klines: cycleBtcKlines,
             sentimentScore: 0,
           })
         : {
@@ -7383,8 +7526,8 @@ async function runBotEngineCycle() {
         pos.unrealizedPnl = Number((diff * pos.qty).toFixed(2));
 
         // 2a. Two-Stage Breakeven & Trailing Stop Protection:
-        // Stage 1 (+1.15% spot): moves SL to fee-safe BE (+0.25%), leaving 0.90% room so normal noise never cuts winners early.
-        // Stage 2 (+1.65% spot): trails 58% of peak wave up toward TP (+2.4%..+3.2%).
+        // Stage 1 (+1.25% spot): moves SL to fee-safe BE (+0.25%), leaving 1.00% room so normal noise never cuts winners early.
+        // Stage 2 (+1.95% spot): trails 48% of peak wave up toward TP (+2.4%..+3.2%).
         const trailUpdate = computeTrailingStopPrice({
           side: pos.side,
           entryPrice: pos.entryVwap,
@@ -7392,10 +7535,10 @@ async function runBotEngineCycle() {
           currentSlPrice: pos.slPrice,
           previousPeakPrice: pos.peakPrice,
           priceDecimals,
-          breakEvenActivationPct: 1.15,
-          activationPct: 1.65,
+          breakEvenActivationPct: 1.25,
+          activationPct: 1.95,
           feeBufferPct: 0.25,
-          lockFraction: 0.58,
+          lockFraction: 0.48,
         });
         pos.peakPrice = trailUpdate.newPeakPrice;
         if (trailUpdate.updated) {
@@ -7515,10 +7658,10 @@ async function runBotEngineCycle() {
           openedAt: pos.openedAt || Date.now(),
           roiTable: {
             0: 0.032,
-            120: 0.025,
-            240: 0.020,
-            480: 0.015,
-            720: 0.011,
+            120: 0.026,
+            240: 0.022,
+            480: 0.017,
+            720: 0.012,
           },
         });
 
@@ -7772,6 +7915,12 @@ async function runBotEngineCycle() {
     }
 
     // 4. Autonomous Freqtrade IStrategy + Pairlist Pipeline + ProtectionManager Scanner
+    const cycleDdCtrl = computeSystemRealTimeDrawdownState();
+    if (cycleDdCtrl.shouldTriggerKillSwitch) {
+      syncDrawdownAndAutoRecovery();
+      return;
+    }
+
     const effectiveCap = Math.max(1, systemState.capitalUsdt + systemState.totalRealizedPnlUsdt);
     const sessionRisk = getMskSessionRiskProfile({
       nowTs: Date.now(),
@@ -7786,7 +7935,10 @@ async function runBotEngineCycle() {
           ? Math.max(3, sessionRisk.maxConcurrentPositionsCap)
           : sessionRisk.maxConcurrentPositionsCap
         : baseMaxAllowedOpen;
-    const maxAllowedOpenPositions = Math.min(baseMaxAllowedOpen, nightAdjustedCap);
+    const maxAllowedOpenPositions =
+      cycleDdCtrl.maxOpenPositionsCap !== null
+        ? Math.min(baseMaxAllowedOpen, nightAdjustedCap, cycleDdCtrl.maxOpenPositionsCap)
+        : Math.min(baseMaxAllowedOpen, nightAdjustedCap);
     const mergedPositions = mergeTerminalAndOkxPositionsSummary({
       activePositions: systemState.activePositions,
       okxCachedOpenPositions: systemState.okxCachedOpenPositions || [],
@@ -8237,6 +8389,70 @@ async function runBotEngineCycle() {
           }
           systemState.policyStats.allowedCount += 1;
 
+          // Live BTC impulse / anti-squeeze / anti-dump guards (zero 15m candle close lag)
+          const liveBtcVeto = evaluateBtcBounceShortVeto({
+            symbol: cand.symbol,
+            side: cand.evalResult.action,
+            btcEmaTrendBps,
+            btcVwapDevPct,
+            btcLiveUpImpulsePct: btcLiveImpulse.maxUpImpulsePct,
+            btcSqueezePauseActive: nowCycleTs < (systemState.btcSqueezeShortPauseUntilTs || 0),
+            primaryEvent: activePrimaryEvent,
+            aiAllowedDirectionMode: activePolicyMode,
+          });
+          if (!liveBtcVeto.allowed) {
+            addBotLog({
+              botId: actingBot.agentId,
+              botName: actingBot.name,
+              action: 'RISK_GUARD',
+              symbol: cand.symbol,
+              side: cand.evalResult.action,
+              price: cand.bestBid,
+              message: liveBtcVeto.reason || `Live BTC Impulse Guard отклонил ${cand.evalResult.action} ${cand.symbol}`,
+              rttMs: systemState.activeExchange === 'OKX' ? systemState.pings.okx : systemState.pings.bybit,
+            });
+            continue;
+          }
+
+          if (
+            cand.symbol !== 'XAUUSDT' &&
+            cand.evalResult.action === 'LONG' &&
+            (btcLiveImpulse.maxDownImpulsePct <= -0.45 || nowCycleTs < (systemState.btcDumpLongPauseUntilTs || 0))
+          ) {
+            addBotLog({
+              botId: actingBot.agentId,
+              botName: actingBot.name,
+              action: 'RISK_GUARD',
+              symbol: cand.symbol,
+              side: cand.evalResult.action,
+              price: cand.bestBid,
+              message: `BTC Live Dump Guard: запрет LONG ${cand.symbol} на живом проливе BTC (${btcLiveImpulse.maxDownImpulsePct.toFixed(2)}% / пауза 25м).`,
+              rttMs: systemState.activeExchange === 'OKX' ? systemState.pings.okx : systemState.pings.bybit,
+            });
+            continue;
+          }
+
+          // Consecutive StoplossGuard: 2 same-dir losses -> 45m pause; 3 global losses -> 60m pause
+          const streakGuard = evaluateConsecutiveLossGuard({
+            side: cand.evalResult.action,
+            closedTrades: systemState.closedTrades,
+            nowTs: nowCycleTs,
+            minSinceTs: systemState.lastUnblockedAt || 0,
+          });
+          if (!streakGuard.allowed) {
+            addBotLog({
+              botId: actingBot.agentId,
+              botName: actingBot.name,
+              action: 'RISK_GUARD',
+              symbol: cand.symbol,
+              side: cand.evalResult.action,
+              price: cand.bestBid,
+              message: `${streakGuard.reason} Кандидат ${cand.evalResult.action} ${cand.symbol} отклонён.`,
+              rttMs: systemState.activeExchange === 'OKX' ? systemState.pings.okx : systemState.pings.bybit,
+            });
+            continue;
+          }
+
           const dynamicSameDirLimit = resolveCorrelationCapBySlots(
             maxAllowedOpenPositions,
             sessionRisk.isNightSession
@@ -8494,9 +8710,9 @@ async function runBotEngineCycle() {
 
         // Variant 3 Trend-Grid Safe Leverage: strictly bounded to 3x - 5x (default 4x)
         const botLeverage = Math.max(3, Math.min(5, Number(actingBot.leverage) || 4));
-        const baseBotRiskPct = Math.max(0.5, Math.min(2.5, Number(actingBot.riskPerTradePct) || 1.5));
+        const baseBotRiskPct = Math.max(0.5, Math.min(1.05, Number(actingBot.riskPerTradePct) || 0.95));
         const botRiskPct = Number(
-          Math.max(0.5, baseBotRiskPct * effectiveBotSession.riskMultiplier).toFixed(2)
+          Math.max(0.45, baseBotRiskPct * effectiveBotSession.riskMultiplier * cycleDdCtrl.riskMultiplier).toFixed(2)
         );
 
         const topBookPrice = side === 'LONG' ? bestAsk : bestBid;
@@ -8556,8 +8772,7 @@ async function runBotEngineCycle() {
         const syncedPortfoliosPre = syncVirtualPortfolioAndOwnershipState();
         const targetPortfolio =
           syncedPortfoliosPre.find((vp) => vp.id === targetPortfolioId) || syncedPortfoliosPre[0];
-        const currentDdPct =
-          systemState.capitalUsdt > 0 ? (systemState.rolling24hPnlUsdt / systemState.capitalUsdt) * 100 : 0;
+        const currentDdPct = cycleDdCtrl.worstDrawdownPct;
         const runtimeSafetyCfg = buildRuntimeSafetyConfig({
           activeExchange: activeEx,
           mode: systemState.mode,
@@ -8692,6 +8907,7 @@ async function runBotEngineCycle() {
 
         if (systemState.mode === 'LIVE') {
           if (activeEx === 'OKX') {
+            const preOrderSlPrice = finalGridPlan.catastrophicSlPrice;
             const liveRes = await executeRealOkxLiveEntry({
               symbol: targetSymbol,
               side,
@@ -8737,6 +8953,8 @@ async function runBotEngineCycle() {
             if (liveRes.executedBaseQty > 0) {
               qty = liveRes.executedBaseQty;
             }
+            exchangeOrderId = liveRes.orderId;
+            exchangeAlgoId = liveRes.algoId;
             if (liveRes.averageFillPrice && liveRes.averageFillPrice > 0) {
               entryPrice = liveRes.averageFillPrice;
               finalGridPlan = buildTrendGridPlan({
@@ -8750,9 +8968,19 @@ async function runBotEngineCycle() {
                 tpTargetPct: strategyTpPct,
                 dcaEnabled: false,
               });
+              if (Math.abs(finalGridPlan.catastrophicSlPrice - preOrderSlPrice) > inst.tickSize * 2) {
+                const syncProtRes = await updateOkxLivePositionProtection({
+                  symbol: targetSymbol,
+                  algoId: liveRes.algoId,
+                  slPrice: finalGridPlan.catastrophicSlPrice,
+                  tpPrice: finalGridPlan.initialTpPrice,
+                  priceDecimals,
+                }).catch(() => ({ ok: false, algoId: liveRes.algoId, retMsg: 'sync failed' }));
+                if (syncProtRes.algoId) {
+                  exchangeAlgoId = syncProtRes.algoId;
+                }
+              }
             }
-            exchangeOrderId = liveRes.orderId;
-            exchangeAlgoId = liveRes.algoId;
           } else {
             const bybitRes = await executeRealBybitV5Order({
               symbol: targetSymbol,
@@ -9999,25 +10227,25 @@ function buildWalletRiskTelemetry(summary: ReturnType<typeof calculatePortfolioS
   const nextWindowHour = Math.ceil((utcHours + 0.001) / 8) * 8;
   let minutesToNextFunding = Math.max(1, (nextWindowHour - utcHours) * 60 - utcMinutes);
 
-  // Effective 24h PnL including floating unrealized PnL
-  let effective24hPnlUsdt = Number((systemState.rolling24hPnlUsdt + summary.unrealizedPnlUsdt).toFixed(2));
+  // Effective daily PnL (MSK day + live uPnL + intraday peak HWM)
+  const rtDdCtrl = computeSystemRealTimeDrawdownState();
+  const maxDailyDrawdownLimitPct =
+    systemState.mode === 'LIVE' && systemState.okxDemoTrading === false ? 2.0 : 3.0;
+  const warningDrawdownPct = 1.8;
+
+  let effective24hPnlUsdt = rtDdCtrl.effectiveDailyPnlUsdt;
+  let rawDrawdownPct = rtDdCtrl.worstDrawdownPct < 0 ? Number(Math.abs(rtDdCtrl.worstDrawdownPct).toFixed(2)) : 0.0;
   if (riskStressSimulation.active && (riskStressSimulation.scenario === 'DRAWDOWN_WARNING' || riskStressSimulation.scenario === 'CRITICAL_BREACH')) {
     effective24hPnlUsdt =
       riskStressSimulation.scenario === 'CRITICAL_BREACH'
-        ? Number((-systemState.capitalUsdt * 0.0475).toFixed(2))
-        : Number((-systemState.capitalUsdt * 0.0385).toFixed(2));
+        ? Number((-systemState.capitalUsdt * 0.029).toFixed(2))
+        : Number((-systemState.capitalUsdt * 0.021).toFixed(2));
+    rawDrawdownPct = Number(((Math.abs(effective24hPnlUsdt) / Math.max(1, systemState.capitalUsdt)) * 100).toFixed(2));
   }
 
-  const rawDrawdownPct =
-    effective24hPnlUsdt < 0
-      ? Number(((Math.abs(effective24hPnlUsdt) / Math.max(1, systemState.capitalUsdt)) * 100).toFixed(2))
-      : 0.0;
-
-  const maxDailyDrawdownLimitPct = 5.0;
-  const warningDrawdownPct = 3.0;
   const maxAllowedLossUsdt = Number((systemState.capitalUsdt * (maxDailyDrawdownLimitPct / 100)).toFixed(2));
   const currentLossUsdt = effective24hPnlUsdt < 0 ? Math.abs(effective24hPnlUsdt) : 0;
-  const remainingDrawdownBufferUsdt = Number(Math.max(0, maxAllowedLossUsdt - currentLossUsdt).toFixed(2));
+  const remainingDrawdownBufferUsdt = Number(Math.max(0, maxAllowedLossUsdt - (systemState.capitalUsdt * rawDrawdownPct) / 100).toFixed(2));
   const drawdownProximityPct = Number(Math.min(100, (rawDrawdownPct / maxDailyDrawdownLimitPct) * 100).toFixed(1));
 
   // Market spreads across whitelisted institutional pairs
@@ -10128,7 +10356,7 @@ function buildWalletRiskTelemetry(summary: ReturnType<typeof calculatePortfolioS
       proximityPct: 100,
     });
   } else if (rawDrawdownPct >= warningDrawdownPct) {
-    const isNearKill = rawDrawdownPct >= 4.2;
+    const isNearKill = rawDrawdownPct >= maxDailyDrawdownLimitPct * 0.85;
     notifications.push({
       id: 'alert-drawdown-warning',
       timestamp: Date.now(),
@@ -10354,7 +10582,7 @@ app.post('/api/wallet/simulate-risk-stress', (req: Request, res: Response) => {
   if (nextScenario !== 'NONE') {
     const labelMap: Record<string, string> = {
       SPREAD_SPIKE: 'Стресс-тест: Расширение спреда стакана L2 (DOGEUSDT 16.8 bps, SOLUSDT 14.2 bps)',
-      DRAWDOWN_WARNING: 'Стресс-тест: Приближение к порогу MAX_DAILY_DRAWDOWN (-3.85% из -5.00%)',
+      DRAWDOWN_WARNING: 'Стресс-тест: Приближение к порогу MAX_DAILY_DRAWDOWN (-2.10% из -3.00%)',
       MARGIN_PRESSURE: 'Стресс-тест: Высокая нагрузка маржинального пула (64.5% из 80.0%)',
       CRITICAL_BREACH: 'Стресс-тест: Комбинированная перегрузка лимитов Риск-Файрвола',
     };
@@ -10421,6 +10649,11 @@ function executeSystemFactoryReset(initialBalanceUsdt = 10.0): {
   systemState.isKillSwitchActive = false;
   systemState.killSwitchTriggerReason = null;
   systemState.lastUnblockedAt = Date.now();
+  systemState.dailyPeakPnlUsdt = 0.0;
+  systemState.dailyPeakMskDate = getMskDayWindow().mskDateKey;
+  systemState.drawdownThrottleLevel = 'NORMAL';
+  systemState.btcSqueezeShortPauseUntilTs = 0;
+  systemState.btcDumpLongPauseUntilTs = 0;
   systemState.botTradingEnabled = true;
   for (const k of Object.keys(symbolCooldowns)) {
     delete symbolCooldowns[k];
@@ -13931,7 +14164,7 @@ app.post('/api/ai/chat', async (req: Request, res: Response) => {
 • Баланс кошелька: $${activeBal} USDT (Базовый депозит: $${systemState.capitalUsdt}, Реализованный PnL: $${totalRealizedPnl} USDT)
 • Суточный PnL (24h): ${rolling24hPnl >= 0 ? '+' : ''}$${rolling24hPnl} USDT
 • Загрузка маржи: $${usedMargin} USDT (${marginUtilizationPct}% от депозита)
-• Текущая просадка дня: ${drawdownPct.toFixed(2)}% (Лимит аварийного Kill-Switch: -3.50%)
+• Текущая просадка дня: ${drawdownPct.toFixed(2)}% (Лимит аварийного Kill-Switch: -3.00%)
 • Статус Kill-Switch: ${isKillSwitch ? 'АКТИВИРОВАН (Торговля заблокирована)' : 'ВЫКЛЮЧЕН (Система работает штатно)'}
 • Задержка Bybit RTT: ${systemState.pings.bybit} мс
 • Всего закрытых сделок: ${closedCount} (Винрейт: ${winRatePct}%, побед: ${winCount})
@@ -14037,12 +14270,12 @@ ${JSON.stringify(recentNewsFeed, null, 2)}
 **2. Загрузка маржи и Риск-Контроль:**
 • Задействовано в марже: **$${usedMargin} USDT** (${marginUtilizationPct}% от депозита).
 • Свободная маржа: **$${(activeBal - usedMargin).toFixed(2)} USDT** (высокий запас прочности).
-• Просадка дня: **${drawdownPct.toFixed(2)}%** (Kill-Switch настроен на **-3.50%** — запас безопасности комфортный).
+• Просадка дня: **${drawdownPct.toFixed(2)}%** (Kill-Switch настроен на **-3.00%**, жёлтый тормоз на **-1.80%**).
 
 **3. Текущие открытые позиции:**
 ${posListText}
 
-💡 **Рекомендация квант-аналитика:** Риск на сделку строго ограничен **1.5%** от капитала, алгоритм частичной фиксации **TP1 (60%)** автоматически защищает капитал, передвигая стоп-лосс в безубыток. Экспозиция портфеля сбалансирована.`;
+💡 **Рекомендация квант-аналитика:** Риск на сделку калиброван в диапазоне **0.85%–1.00%** от капитала (с 0.5x тормозом при просадке -1.8%), двухступенчатый перевод в безубыток **+1.25%** и трейлинг **+1.95%** защищают прибыль без раннего сброса. Экспозиция портфеля сбалансирована.`;
     } else if (qLower.includes('тренд') || qLower.includes('рынок') || qLower.includes('монет') || qLower.includes('пары') || qLower.includes('bybit') || qLower.includes('альткоин')) {
       const topGainers = [...systemState.screenerSymbols].sort((a, b) => (b.priceChangePct || 0) - (a.priceChangePct || 0)).slice(0, 5);
       const topVolume = [...systemState.screenerSymbols].sort((a, b) => (b.turnover24h || 0) - (a.turnover24h || 0)).slice(0, 5);
@@ -14095,7 +14328,7 @@ ${topVolume.map((v) => `• **#${v.symbol}**: оборот **$${((v.turnover24h 
 2. **Адаптивный ATR Stop-Loss:** Стоп рассчитывается на основе 14-периодной волатильности ATR, предотвращая выбивание случайным рыночным шумом.
 3. **Защита от проскальзывания L2 VWAP:** Перед отправкой ордера система виртуально «проливает» стакан Bybit L2-50. Если средневзвешенное проскальзывание (slippage) превышает **0.25%**, вход блокируется.
 4. **Аварийный Kill-Switch:**
-   - Порог суточного лимита: **-3.50%**
+   - Порог суточного лимита: **-3.00%** (жёлтый режим торможения **-1.80%** с учётом uPnL и отката от пика дня)
    - Текущая просадка: **${drawdownPct.toFixed(2)}%** (Норма)
    - При превышении лимита сервер мгновенно отправляет рыночные ордера на закрытие всех позиций и переводит ботов в спящий режим.
 5. **Anti-Self-Hedge Guard:** Ботам запрещено открывать противоположные позиции (LONG/SHORT) по одной монете, что исключает потерю денег на двойных комиссиях.`;

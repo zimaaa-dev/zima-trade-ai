@@ -60,7 +60,8 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
 
   const allPassed = !isKillSwitch && !isInvalidDirection && !isSpreadBlown && !isFundingAdverse && slDistance > 0;
   const actualDrawdownLossPct = drawdownPct < 0 ? Math.abs(drawdownPct) : 0;
-  const drawdownBarFillPct = Math.min(100, (actualDrawdownLossPct / 5.0) * 100);
+  const maxDrawdownLimitPct = health?.mode === 'LIVE' && health?.okxDemoTrading === false ? 2.0 : 3.0;
+  const drawdownBarFillPct = Math.min(100, (actualDrawdownLossPct / maxDrawdownLimitPct) * 100);
   const runtimePhase = health?.runtimePhase ?? 'READY';
   const orphanedSymbols = health?.orphanedSymbols ?? [];
   const unverifiedProtectionSymbols = health?.unverifiedProtectionSymbols ?? [];
@@ -219,16 +220,16 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
               {drawdownPct >= 0 ? (
                 <>
                   <span className="font-bold text-emerald-400 whitespace-nowrap">
-                    0.00% (24ч PnL: +{drawdownPct.toFixed(2)}%)
+                    0.00% (Дневной PnL: +{drawdownPct.toFixed(2)}%)
                   </span>
-                  <span className="text-slate-500 whitespace-nowrap">/ Порог блокировки: -5.00%</span>
+                  <span className="text-slate-500 whitespace-nowrap">/ Порог блокировки: -{maxDrawdownLimitPct.toFixed(2)}%</span>
                 </>
               ) : (
                 <>
-                  <span className={`font-bold whitespace-nowrap ${drawdownPct <= -4.0 ? 'text-rose-400' : 'text-amber-300'}`}>
+                  <span className={`font-bold whitespace-nowrap ${drawdownPct <= -(maxDrawdownLimitPct * 0.8) ? 'text-rose-400' : drawdownPct <= -1.8 ? 'text-amber-300' : 'text-cyan-300'}`}>
                     {drawdownPct.toFixed(2)}%
                   </span>
-                  <span className="text-slate-500 whitespace-nowrap">/ Порог блокировки: -5.00%</span>
+                  <span className="text-slate-500 whitespace-nowrap">/ Порог блокировки: -{maxDrawdownLimitPct.toFixed(2)}%</span>
                 </>
               )}
             </div>
@@ -236,11 +237,11 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
           <div className="w-full h-3 bg-slate-950 rounded-full overflow-hidden border border-slate-800 relative">
             <div
               className={`h-full transition-all duration-300 ${
-                drawdownPct <= -4.0 ? 'bg-rose-500' : 'bg-gradient-to-r from-emerald-500 to-cyan-500'
+                drawdownPct <= -(maxDrawdownLimitPct * 0.8) ? 'bg-rose-500' : drawdownPct <= -1.8 ? 'bg-amber-500' : 'bg-gradient-to-r from-emerald-500 to-cyan-500'
               }`}
               style={{ width: `${drawdownBarFillPct}%` }}
             />
-            {/* 5% Kill Marker */}
+            {/* Kill Marker */}
             <div className="absolute right-0 top-0 bottom-0 w-0.5 bg-rose-500" />
           </div>
         </div>
@@ -273,10 +274,10 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
               <TrendingDown className="w-4 h-4" />
             </div>
             <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-1">
-              2. Стоп-кран при -5.0%
+              2. Стоп-кран при -{maxDrawdownLimitPct.toFixed(1)}%
             </h3>
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              При падении PnL за 24ч &ge; 5% мгновенно отменяются все ордера, закрываются боевые позиции и блокируется Режим 2 на 24ч.
+              При просадке эквити (с учётом uPnL и отката от пика дня) на -{maxDrawdownLimitPct.toFixed(1)}% новые входы немедленно блокируются. При -1.8% включается жёлтый тормоз (0.5x риск, макс. 2 слота).
             </p>
           </div>
           <div className="mt-3 text-[10px] font-mono text-cyan-400 bg-cyan-950/40 p-1.5 rounded border border-cyan-900/40">

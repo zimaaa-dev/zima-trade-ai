@@ -13,6 +13,8 @@ import {
   getMskSessionRiskProfile,
   evaluateMacroNewsWindow,
   evaluateCrowdLongShortGuard,
+  getMskDayWindow,
+  evaluateRealTimeDrawdownControl,
   type OrderbookL2,
   type InstrumentRules,
 } from './engine-math.ts';
@@ -507,4 +509,47 @@ test('Risk Firewall: Auto Kill-Switch recovers after cooldown/stabilization whil
     rolling24hPnlUsdt: -13.5,
   });
   assert.equal(sessionReset.shouldRecover, true);
+});
+
+test('Real-Time Equity Drawdown Control: tracks MSK day HWM peak + live uPnL, triggers Yellow Throttle (-1.8%) and Kill-Switch (-3.0%)', () => {
+  // 2026-11-29 22:00 UTC = 2026-11-30 01:00 MSK (already next MSK date!)
+  const mskAfterMidnight = getMskDayWindow(Date.UTC(2026, 10, 29, 22, 0, 0));
+  assert.equal(mskAfterMidnight.mskDateKey, '2026-11-30');
+  assert.equal(mskAfterMidnight.mskMidnightTs, Date.UTC(2026, 10, 29, 21, 0, 0));
+
+  // Case 1: Realized is -1.0 USDT, but live open floating uPnL is -4.8 USDT on $300 cap -> effective -5.80 (-1.93%) => YELLOW_THROTTLE
+  const yellowUpnl = evaluateRealTimeDrawdownControl({
+    capitalUsdt: 300,
+    realizedDailyPnlUsdt: -1.0,
+    unrealizedPnlUsdt: -4.8,
+    dailyPeakPnlUsdt: 0,
+  });
+  assert.equal(yellowUpnl.level, 'YELLOW_THROTTLE');
+  assert.equal(yellowUpnl.shouldTriggerKillSwitch, false);
+  assert.equal(yellowUpnl.riskMultiplier, 0.5);
+  assert.equal(yellowUpnl.maxOpenPositionsCap, 2);
+
+  // Case 2: Total realized+uPnL hits -$9.20 on $300 (-3.07%) => KILL_SWITCH
+  const hardKill = evaluateRealTimeDrawdownControl({
+    capitalUsdt: 300,
+    realizedDailyPnlUsdt: -5.2,
+    unrealizedPnlUsdt: -4.0,
+    dailyPeakPnlUsdt: 0,
+  });
+  assert.equal(hardKill.level, 'KILL_SWITCH');
+  assert.equal(hardKill.shouldTriggerKillSwitch, true);
+  assert.equal(hardKill.riskMultiplier, 0);
+  assert.equal(hardKill.maxOpenPositionsCap, 0);
+
+  // Case 3: Day was +$6.00 at peak, then retraced back to -$3.20 (net from start is only -1.07%, but drop from peak is -$9.20 / -3.07%) => KILL_SWITCH protects gains!
+  const peakRetraceKill = evaluateRealTimeDrawdownControl({
+    capitalUsdt: 300,
+    realizedDailyPnlUsdt: -3.2,
+    unrealizedPnlUsdt: 0,
+    dailyPeakPnlUsdt: 6.0,
+  });
+  assert.equal(peakRetraceKill.level, 'KILL_SWITCH');
+  assert.equal(peakRetraceKill.shouldTriggerKillSwitch, true);
+  assert.equal(peakRetraceKill.drawdownFromPeakPct, -3.07);
+  assert.match(peakRetraceKill.reason || '', /Откат от пика дня/);
 });

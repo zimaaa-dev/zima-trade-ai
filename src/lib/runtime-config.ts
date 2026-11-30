@@ -24,7 +24,7 @@ export interface RuntimeSafetyConfig {
 export const DEFAULT_TRIAL_RISK_LIMITS = {
   maxRiskPerTradePct: 1.5,
   maxTotalOpenStopRiskPct: 4.5,
-  maxDailyDrawdownPct: 5.0,
+  maxDailyDrawdownPct: 3.0,
   maxLeverage: 5,
 } as const;
 

@@ -136,7 +136,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     strategyFamily: 'L2 Orderflow',
     preferredEvents: ['LOW_VOL_RANGE', 'MARKET_FLUSH_SHORT', 'BULL_EXPANSION'],
     directionBias: 'BOTH',
-    riskPerTradePct: 1.3,
+    riskPerTradePct: 0.95,
     leverage: 4,
     tpSlRatio: 1.5,
     targetTpPct: 2.75,
@@ -156,7 +156,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     strategyFamily: 'Momentum Breakout',
     preferredEvents: ['BULL_EXPANSION', 'BTC_BOUNCE_REVERSAL', 'MARKET_FLUSH_SHORT'],
     directionBias: 'BOTH',
-    riskPerTradePct: 1.2,
+    riskPerTradePct: 0.95,
     leverage: 4,
     tpSlRatio: 1.6,
     targetTpPct: 2.9,
@@ -176,7 +176,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     strategyFamily: 'Channel Confluence',
     preferredEvents: ['MARKET_FLUSH_SHORT', 'BULL_EXPANSION', 'BTC_BOUNCE_REVERSAL'],
     directionBias: 'BOTH',
-    riskPerTradePct: 1.3,
+    riskPerTradePct: 1.0,
     leverage: 4,
     tpSlRatio: 1.5,
     targetTpPct: 2.8,
@@ -196,7 +196,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     strategyFamily: 'Bounce Reversal',
     preferredEvents: ['BTC_BOUNCE_REVERSAL', 'LOW_VOL_RANGE'],
     directionBias: 'LONG_ONLY',
-    riskPerTradePct: 1.2,
+    riskPerTradePct: 0.9,
     leverage: 4,
     tpSlRatio: 1.6,
     targetTpPct: 2.85,
@@ -216,7 +216,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     strategyFamily: 'Mean Reversion',
     preferredEvents: ['LOW_VOL_RANGE', 'NIGHT_ASIA_SAFE'],
     directionBias: 'BOTH',
-    riskPerTradePct: 1.1,
+    riskPerTradePct: 0.85,
     leverage: 4,
     tpSlRatio: 1.4,
     targetTpPct: 2.45,
@@ -236,7 +236,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     strategyFamily: 'Crowd Fade',
     preferredEvents: ['CROWD_EUPHORIA_COUNTER', 'BTC_BOUNCE_REVERSAL'],
     directionBias: 'BOTH',
-    riskPerTradePct: 1.2,
+    riskPerTradePct: 0.9,
     leverage: 4,
     tpSlRatio: 1.5,
     targetTpPct: 2.75,
@@ -256,7 +256,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     strategyFamily: 'Dump Trend',
     preferredEvents: ['MARKET_FLUSH_SHORT'],
     directionBias: 'SHORT_ONLY',
-    riskPerTradePct: 1.3,
+    riskPerTradePct: 1.0,
     leverage: 4,
     tpSlRatio: 1.6,
     targetTpPct: 2.85,
@@ -276,7 +276,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     strategyFamily: 'Upside Breakout',
     preferredEvents: ['BULL_EXPANSION', 'BTC_BOUNCE_REVERSAL'],
     directionBias: 'LONG_ONLY',
-    riskPerTradePct: 1.3,
+    riskPerTradePct: 1.0,
     leverage: 4,
     tpSlRatio: 1.7,
     targetTpPct: 3.1,
@@ -296,7 +296,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     strategyFamily: 'Safe-Haven Gold',
     preferredEvents: ['MACRO_DEFENSE', 'NIGHT_ASIA_SAFE', 'MARKET_FLUSH_SHORT'],
     directionBias: 'BOTH',
-    riskPerTradePct: 1.1,
+    riskPerTradePct: 0.85,
     leverage: 4,
     tpSlRatio: 1.4,
     targetTpPct: 2.4,
@@ -316,7 +316,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     strategyFamily: 'Night Low-Vol',
     preferredEvents: ['NIGHT_ASIA_SAFE', 'LOW_VOL_RANGE'],
     directionBias: 'BOTH',
-    riskPerTradePct: 1.0,
+    riskPerTradePct: 0.85,
     leverage: 3,
     tpSlRatio: 1.4,
     targetTpPct: 2.35,
@@ -336,7 +336,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     strategyFamily: 'Funding Contrarian',
     preferredEvents: ['CROWD_EUPHORIA_COUNTER', 'LOW_VOL_RANGE'],
     directionBias: 'BOTH',
-    riskPerTradePct: 1.1,
+    riskPerTradePct: 0.9,
     leverage: 4,
     tpSlRatio: 1.5,
     targetTpPct: 2.55,
@@ -356,7 +356,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     strategyFamily: 'Altcoin Rotation',
     preferredEvents: ['BULL_EXPANSION', 'BTC_BOUNCE_REVERSAL'],
     directionBias: 'BOTH',
-    riskPerTradePct: 1.2,
+    riskPerTradePct: 0.95,
     leverage: 4,
     tpSlRatio: 1.6,
     targetTpPct: 3.0,
@@ -376,7 +376,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     strategyFamily: 'Volatility Squeeze',
     preferredEvents: ['LOW_VOL_RANGE', 'BULL_EXPANSION', 'MARKET_FLUSH_SHORT'],
     directionBias: 'BOTH',
-    riskPerTradePct: 1.2,
+    riskPerTradePct: 0.95,
     leverage: 4,
     tpSlRatio: 1.7,
     targetTpPct: 3.05,
@@ -396,7 +396,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     strategyFamily: 'Defensive Hedge',
     preferredEvents: ['MACRO_DEFENSE', 'BTC_BOUNCE_REVERSAL', 'MARKET_FLUSH_SHORT'],
     directionBias: 'BOTH',
-    riskPerTradePct: 1.0,
+    riskPerTradePct: 0.85,
     leverage: 3,
     tpSlRatio: 1.4,
     targetTpPct: 2.45,
@@ -469,35 +469,176 @@ export function detectActiveMarketEvents(input: {
   };
 }
 
+export function computeLiveBtcImpulseMetrics(params: {
+  bars15m: Array<{ open: number; close: number; high?: number; low?: number }>;
+  livePrice?: number;
+}): {
+  currentCandlePct: number;
+  twoBarImpulsePct: number;
+  maxUpImpulsePct: number;
+  maxDownImpulsePct: number;
+} {
+  const { bars15m, livePrice } = params;
+  if (!bars15m || bars15m.length === 0) {
+    return { currentCandlePct: 0, twoBarImpulsePct: 0, maxUpImpulsePct: 0, maxDownImpulsePct: 0 };
+  }
+  const last = bars15m[bars15m.length - 1];
+  const prev = bars15m.length >= 2 ? bars15m[bars15m.length - 2] : last;
+  const px = typeof livePrice === 'number' && livePrice > 0 ? livePrice : last.close;
+  const currentCandlePct = last.open > 0 ? ((px - last.open) / last.open) * 100 : 0;
+  const twoBarImpulsePct = prev.open > 0 ? ((px - prev.open) / prev.open) * 100 : currentCandlePct;
+  const maxUpImpulsePct = Number(Math.max(currentCandlePct, twoBarImpulsePct, 0).toFixed(3));
+  const maxDownImpulsePct = Number(Math.min(currentCandlePct, twoBarImpulsePct, 0).toFixed(3));
+  return {
+    currentCandlePct: Number(currentCandlePct.toFixed(3)),
+    twoBarImpulsePct: Number(twoBarImpulsePct.toFixed(3)),
+    maxUpImpulsePct,
+    maxDownImpulsePct,
+  };
+}
+
 /**
- * Prevents altcoin SHORT entries when Bitcoin itself is actively bouncing above VWAP & short EMA,
- * eliminating the exact failure mode where static bearish bias shorted NEAR/SUI into a BTC recovery.
+ * Prevents crypto SHORT entries when Bitcoin itself is bouncing above VWAP & short EMA
+ * OR spiking violently on the live unclosed candle (eliminating 15m lag short-squeeze losses).
  */
 export function evaluateBtcBounceShortVeto(params: {
   symbol: string;
   side: 'LONG' | 'SHORT';
   btcEmaTrendBps: number;
   btcVwapDevPct: number;
+  btcLiveUpImpulsePct?: number;
+  btcSqueezePauseActive?: boolean;
   primaryEvent?: MarketEventKey;
   aiAllowedDirectionMode?: AiAllowedDirectionMode;
 }): { allowed: boolean; reason?: string } {
-  const { symbol, side, btcEmaTrendBps, btcVwapDevPct, primaryEvent, aiAllowedDirectionMode } = params;
-  if (side !== 'SHORT') return { allowed: true };
+  const {
+    symbol,
+    side,
+    btcEmaTrendBps,
+    btcVwapDevPct,
+    btcLiveUpImpulsePct = 0,
+    btcSqueezePauseActive = false,
+    primaryEvent,
+    aiAllowedDirectionMode,
+  } = params;
   if (symbol === 'XAUUSDT') return { allowed: true };
 
-  // During MARKET_FLUSH_SHORT / SHORT_PREFERRED, allow SHORT resistance fades on minor bounces (< +5.0 bps / < +0.30% VWAP)
-  // so SHORT and LONG are never mutually deadlocked in a deadzone between [3.5..5.0] bps.
-  const isShortTrendMode =
-    primaryEvent === 'MARKET_FLUSH_SHORT' || aiAllowedDirectionMode === 'SHORT_PREFERRED';
-  const minEmaBps = isShortTrendMode ? 5.0 : 3.5;
-  const minVwapPct = isShortTrendMode ? 0.30 : 0.28;
+  if (side === 'SHORT') {
+    if (btcLiveUpImpulsePct >= 0.45) {
+      return {
+        allowed: false,
+        reason: `BTC Live Squeeze Guard: запрет SHORT ${symbol} на живом выносе BTC (+${btcLiveUpImpulsePct.toFixed(2)}% за 15–30м).`,
+      };
+    }
+    if (btcSqueezePauseActive) {
+      return {
+        allowed: false,
+        reason: `BTC Squeeze Cooldown: запрет SHORT ${symbol} в течение 25м после резкого импульса BTC вверх.`,
+      };
+    }
 
-  if (btcEmaTrendBps >= minEmaBps && btcVwapDevPct >= minVwapPct) {
-    return {
-      allowed: false,
-      reason: `BTC Bounce Veto: запрет SHORT ${symbol} при сильном отскоке BTC вверх (EMA +${btcEmaTrendBps.toFixed(1)} bps, VWAP +${btcVwapDevPct.toFixed(2)}%).`,
-    };
+    const isShortTrendMode =
+      primaryEvent === 'MARKET_FLUSH_SHORT' || aiAllowedDirectionMode === 'SHORT_PREFERRED';
+    const minEmaBps = isShortTrendMode ? 5.0 : 3.5;
+    const minVwapPct = isShortTrendMode ? 0.30 : 0.28;
+
+    if (btcEmaTrendBps >= minEmaBps && btcVwapDevPct >= minVwapPct) {
+      return {
+        allowed: false,
+        reason: `BTC Bounce Veto: запрет SHORT ${symbol} при сильном отскоке BTC вверх (EMA +${btcEmaTrendBps.toFixed(1)} bps, VWAP +${btcVwapDevPct.toFixed(2)}%).`,
+      };
+    }
   }
+  return { allowed: true };
+}
+
+/**
+ * Consecutive StoplossGuard:
+ * - 2 consecutive losses in the same direction (LONG or SHORT) -> pause that direction for 45 min.
+ * - 3 consecutive losses overall -> pause ALL new entries for 60 min.
+ * Any profitable trade or manual/auto Kill-Switch reset breaks the streak.
+ */
+export function evaluateConsecutiveLossGuard(params: {
+  side: 'LONG' | 'SHORT';
+  closedTrades: Array<{
+    side: 'LONG' | 'SHORT';
+    exitReason?: string;
+    netPnlUsdt: number;
+    closedAt: number;
+  }>;
+  nowTs?: number;
+  minSinceTs?: number;
+  directionLossStreakLimit?: number;
+  directionPauseMinutes?: number;
+  globalLossStreakLimit?: number;
+  globalPauseMinutes?: number;
+}): {
+  allowed: boolean;
+  guardType?: 'GLOBAL_STREAK' | 'DIRECTION_STREAK';
+  minutesRemaining?: number;
+  reason?: string;
+} {
+  const {
+    side,
+    closedTrades,
+    nowTs = Date.now(),
+    minSinceTs = 0,
+    directionLossStreakLimit = 2,
+    directionPauseMinutes = 45,
+    globalLossStreakLimit = 3,
+    globalPauseMinutes = 60,
+  } = params;
+
+  const recentSorted = (closedTrades || [])
+    .filter((t) => (t.closedAt || 0) >= minSinceTs)
+    .slice()
+    .sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0));
+
+  // 1. Global streak check
+  let globalLosses = 0;
+  for (const t of recentSorted) {
+    if ((Number(t.netPnlUsdt) || 0) < -0.15) {
+      globalLosses += 1;
+    } else {
+      break;
+    }
+  }
+  if (globalLosses >= globalLossStreakLimit && recentSorted[0]) {
+    const unlockAt = recentSorted[0].closedAt + globalPauseMinutes * 60 * 1000;
+    if (nowTs < unlockAt) {
+      const remMin = Math.max(1, Math.ceil((unlockAt - nowTs) / 60000));
+      return {
+        allowed: false,
+        guardType: 'GLOBAL_STREAK',
+        minutesRemaining: remMin,
+        reason: `StoplossGuard (${globalLosses} стопа подряд): общая пауза новых входов ещё ${remMin} мин.`,
+      };
+    }
+  }
+
+  // 2. Per-direction streak check
+  const sideSorted = recentSorted.filter((t) => t.side === side);
+  let dirLosses = 0;
+  for (const t of sideSorted) {
+    if ((Number(t.netPnlUsdt) || 0) < -0.15) {
+      dirLosses += 1;
+    } else {
+      break;
+    }
+  }
+  if (dirLosses >= directionLossStreakLimit && sideSorted[0]) {
+    const unlockAt = sideSorted[0].closedAt + directionPauseMinutes * 60 * 1000;
+    if (nowTs < unlockAt) {
+      const remMin = Math.max(1, Math.ceil((unlockAt - nowTs) / 60000));
+      return {
+        allowed: false,
+        guardType: 'DIRECTION_STREAK',
+        minutesRemaining: remMin,
+        reason: `Direction StoplossGuard (${dirLosses} убытка подряд в ${side}): направление ${side} на паузе ещё ${remMin} мин.`,
+      };
+    }
+  }
+
   return { allowed: true };
 }
 
@@ -862,17 +1003,19 @@ export function evaluateCounterTrendDefenseExit(input: CounterTrendDefenseInput)
   const rawProfitPct = entryPrice > 0 ? ((currentPrice - entryPrice) / entryPrice) * dirSign * 100 : 0;
   const holdMinutes = Math.max(0, (nowTs - (openedAt || nowTs)) / 60000);
 
-  // Require >= +0.85% raw move (no micro-TP exits at +0.22%) unless critical security/delist news
+  // Never cut normal winning trades (+0.35%..+1.35%): let Stage 1 BE (+1.25%), Stage 2 Trailing (+1.95%), and TP (+2.4%..+3.25%) run.
+  // Only unload early on verified critical symbol risk news (hack / delisting / regulatory halt) near breakeven.
   if (
     holdMinutes >= 30 &&
-    ((rawProfitPct >= 0.85 && rawProfitPct <= 1.35) ||
-      (hasCriticalRiskNewsOnSymbol && rawProfitPct >= -0.45 && rawProfitPct <= 1.35))
+    hasCriticalRiskNewsOnSymbol &&
+    rawProfitPct >= -0.45 &&
+    rawProfitPct <= 0.65
   ) {
     return {
       isCounterTrendOrNews: true,
       blockDca: true,
       shouldExit: true,
-      reason: `Защита по режиму/новостям (${primaryEvent}): ранняя разгрузка контртрендовой ${side} ${symbol} в зоне ${rawProfitPct >= 0 ? '+' : ''}${rawProfitPct.toFixed(2)}% (удержание ${Math.round(holdMinutes)}м).`,
+      reason: `Защита по критической новости (${symbol}): досрочная разгрузка ${side} в зоне ${rawProfitPct >= 0 ? '+' : ''}${rawProfitPct.toFixed(2)}% (удержание ${Math.round(holdMinutes)}м).`,
     };
   }
 
@@ -880,7 +1023,7 @@ export function evaluateCounterTrendDefenseExit(input: CounterTrendDefenseInput)
     isCounterTrendOrNews: true,
     blockDca: true,
     shouldExit: false,
-    reason: `Запрет добора ${side} ${symbol}: позиция против режима ${primaryEvent}/новостей.`,
+    reason: `Запрет добора ${side} ${symbol}: позиция против режима ${primaryEvent}/новостей (прибыль сопровождается по BE/Трейлу/TP).`,
   };
 }
 
@@ -1027,7 +1170,7 @@ export function parseAiConductorResponse(
                 : undefined,
             riskPerTradePct:
               typeof m.riskPerTradePct === 'number'
-                ? Number(clampNum(m.riskPerTradePct, 0.8, 1.5).toFixed(2))
+                ? Number(clampNum(m.riskPerTradePct, 0.65, 1.05).toFixed(2))
                 : undefined,
             targetTpPct:
               typeof m.targetTpPct === 'number'
@@ -1115,7 +1258,7 @@ export function applyDeterministicEvolutionFallback(
         agentId: s.agentId,
         reason: `Просадка (${s.realizedPnlUsdt.toFixed(2)} USDT, WR ${s.winRatePct.toFixed(0)}%): повышаем порог входа, снижаем риск и поджимаем TP ближе к рынку.`,
         confidenceThresholdDelta: 0.02,
-        riskPerTradePct: Number(clampNum(s.riskPerTradePct - 0.15, 0.9, 1.4).toFixed(2)),
+        riskPerTradePct: Number(clampNum(s.riskPerTradePct - 0.1, 0.7, 1.0).toFixed(2)),
         targetTpPct: Number(clampNum(s.targetTpPct - 0.15, 2.25, 3.2).toFixed(2)),
       });
     } else if (s.tradesCount >= 2 && s.realizedPnlUsdt > 0.5 && s.winRatePct >= 65) {
@@ -1191,7 +1334,7 @@ export function applyConductorDecisionToAgents<
         agent.brain.confidenceThreshold = 0.29;
       }
       if (typeof mut.riskPerTradePct === 'number') {
-        agent.riskPerTradePct = Number(clampNum(mut.riskPerTradePct, 0.8, 1.5).toFixed(2));
+        agent.riskPerTradePct = Number(clampNum(mut.riskPerTradePct, 0.65, 1.05).toFixed(2));
       }
       if (typeof mut.targetTpPct === 'number') {
         agent.targetTpPct = Number(clampNum(mut.targetTpPct, 2.2, 3.5).toFixed(2));

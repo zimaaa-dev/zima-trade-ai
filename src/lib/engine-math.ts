@@ -259,6 +259,118 @@ export function evaluateAutoKillSwitchRecovery(input: AutoKillSwitchRecoveryInpu
   return { shouldRecover: false, reason: null, drawdownPct };
 }
 
+export function getMskDayWindow(nowTs: number = Date.now()): {
+  mskDateKey: string;
+  mskMidnightTs: number;
+} {
+  const mskOffsetMs = 3 * 3600 * 1000;
+  const shifted = new Date(nowTs + mskOffsetMs);
+  const year = shifted.getUTCFullYear();
+  const month = shifted.getUTCMonth();
+  const day = shifted.getUTCDate();
+  const mskDateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const mskMidnightTs = Date.UTC(year, month, day, 0, 0, 0, 0) - mskOffsetMs;
+  return { mskDateKey, mskMidnightTs };
+}
+
+export type RealTimeDrawdownLevel = 'NORMAL' | 'YELLOW_THROTTLE' | 'KILL_SWITCH';
+
+export interface RealTimeDrawdownControlInput {
+  capitalUsdt: number;
+  realizedDailyPnlUsdt: number;
+  unrealizedPnlUsdt: number;
+  dailyPeakPnlUsdt?: number;
+  yellowThresholdPct?: number; // default -1.8% (-$5.40 on $300)
+  killThresholdPct?: number; // default -3.0% (-$9.00 on $300)
+}
+
+export interface RealTimeDrawdownControlResult {
+  level: RealTimeDrawdownLevel;
+  effectiveDailyPnlUsdt: number;
+  updatedDailyPeakPnlUsdt: number;
+  drawdownFromStartPct: number;
+  drawdownFromPeakPct: number;
+  worstDrawdownPct: number;
+  shouldTriggerKillSwitch: boolean;
+  riskMultiplier: number; // 1.0 in NORMAL, 0.5 in YELLOW_THROTTLE, 0 in KILL_SWITCH
+  maxOpenPositionsCap: number | null; // null in NORMAL, 2 in YELLOW_THROTTLE, 0 in KILL_SWITCH
+  reason: string | null;
+}
+
+/**
+ * Real-Time Equity Drawdown Control (Stage 2 Safety):
+ * - Combines realized daily MSK PnL + live unrealized uPnL so open floating losses cannot be ignored.
+ * - Tracks Daily High-Water Mark (`dailyPeakPnlUsdt`) so winning days cannot bleed back into net red.
+ * - Enforces 2-stage throttle:
+ *   1) Yellow Throttle (-1.8% from day start OR -1.8% from intraday peak): cuts risk/trade 0.5x & caps open positions <= 2.
+ *   2) Kill-Switch (-3.0% from day start OR -3.0% from intraday peak): halts new entries immediately.
+ */
+export function evaluateRealTimeDrawdownControl(
+  input: RealTimeDrawdownControlInput
+): RealTimeDrawdownControlResult {
+  const cap = Math.max(1, Number(input.capitalUsdt) || 1);
+  const realized = Number(input.realizedDailyPnlUsdt) || 0;
+  const unrealized = Number(input.unrealizedPnlUsdt) || 0;
+  const prevPeak = Math.max(0, Number(input.dailyPeakPnlUsdt) || 0);
+  const yellowAbs = Math.abs(input.yellowThresholdPct ?? 1.8);
+  const killAbs = Math.abs(input.killThresholdPct ?? 3.0);
+
+  const effectiveDailyPnlUsdt = Number((realized + unrealized).toFixed(2));
+  const updatedDailyPeakPnlUsdt = Number(Math.max(prevPeak, effectiveDailyPnlUsdt).toFixed(2));
+
+  const drawdownFromStartPct = Number(((effectiveDailyPnlUsdt / cap) * 100).toFixed(2));
+  const drawdownFromPeakPct = Number(
+    (((effectiveDailyPnlUsdt - updatedDailyPeakPnlUsdt) / cap) * 100).toFixed(2)
+  );
+  const worstDrawdownPct = Number(Math.min(drawdownFromStartPct, drawdownFromPeakPct).toFixed(2));
+
+  if (worstDrawdownPct <= -killAbs) {
+    const fromPeakBreach = drawdownFromPeakPct <= drawdownFromStartPct && updatedDailyPeakPnlUsdt > 0.5;
+    return {
+      level: 'KILL_SWITCH',
+      effectiveDailyPnlUsdt,
+      updatedDailyPeakPnlUsdt,
+      drawdownFromStartPct,
+      drawdownFromPeakPct,
+      worstDrawdownPct,
+      shouldTriggerKillSwitch: true,
+      riskMultiplier: 0,
+      maxOpenPositionsCap: 0,
+      reason: fromPeakBreach
+        ? `Откат от пика дня (+$${updatedDailyPeakPnlUsdt.toFixed(2)}) составил ${drawdownFromPeakPct.toFixed(2)}% (лимит -${killAbs.toFixed(1)}%, текущий PnL ${effectiveDailyPnlUsdt >= 0 ? '+' : ''}$${effectiveDailyPnlUsdt.toFixed(2)}). Новые входы остановлены.`
+        : `Дневная просадка в реальном времени ${drawdownFromStartPct.toFixed(2)}% (с учётом uPnL: $${effectiveDailyPnlUsdt.toFixed(2)}) превысила лимит -${killAbs.toFixed(1)}%. Новые входы остановлены.`,
+    };
+  }
+
+  if (worstDrawdownPct <= -yellowAbs) {
+    return {
+      level: 'YELLOW_THROTTLE',
+      effectiveDailyPnlUsdt,
+      updatedDailyPeakPnlUsdt,
+      drawdownFromStartPct,
+      drawdownFromPeakPct,
+      worstDrawdownPct,
+      shouldTriggerKillSwitch: false,
+      riskMultiplier: 0.5,
+      maxOpenPositionsCap: 2,
+      reason: `Жёлтый режим просадки (${worstDrawdownPct.toFixed(2)}% ≤ -${yellowAbs.toFixed(1)}%): риск на сделку снижен вдвое (0.5x), макс. 2 открытые позиции.`,
+    };
+  }
+
+  return {
+    level: 'NORMAL',
+    effectiveDailyPnlUsdt,
+    updatedDailyPeakPnlUsdt,
+    drawdownFromStartPct,
+    drawdownFromPeakPct,
+    worstDrawdownPct,
+    shouldTriggerKillSwitch: false,
+    riskMultiplier: 1.0,
+    maxOpenPositionsCap: null,
+    reason: null,
+  };
+}
+
 /**
  * 4. Virtual VWAP Slippage Simulation through L2-50 Orderbook
  */
