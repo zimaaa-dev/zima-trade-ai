@@ -180,6 +180,55 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
           </div>
         </div>
 
+        {/* Stage 5: Quant Microstructure, Meta-Labeling & Post-Only Maker Telemetry Strip */}
+        <div
+          data-testid="firewall-quant-strip"
+          className="mt-3 grid grid-cols-2 lg:grid-cols-4 gap-3 font-mono text-xs tabular-nums"
+        >
+          <div className="bg-slate-950/80 border border-slate-800 rounded-xl px-3.5 py-2.5">
+            <span className="text-[10px] text-slate-400 uppercase block">Quant Режим (HMM + VPIN)</span>
+            <span
+              className={`font-bold mt-0.5 block ${
+                health?.quantRegime?.state === 'LIQUIDATION_CHAOS'
+                  ? 'text-rose-400'
+                  : health?.quantRegime?.state === 'CHOP_SIDEWAYS'
+                  ? 'text-amber-300'
+                  : 'text-emerald-400'
+              }`}
+            >
+              {health?.quantRegime?.labelRu || 'Направленный тренд'} · VPIN{' '}
+              {(health?.quantRegime?.avgVpin ?? 0.35).toFixed(2)}
+            </span>
+          </div>
+
+          <div className="bg-slate-950/80 border border-slate-800 rounded-xl px-3.5 py-2.5">
+            <span className="text-[10px] text-slate-400 uppercase block">Meta-Фильтр (Triple-Barrier)</span>
+            <span className="font-bold text-cyan-300 mt-0.5 block">
+              Допущено {health?.metaFilterStats?.passedCount ?? 0} / {health?.metaFilterStats?.totalEvaluated ?? 0} ·
+              откл. {health?.metaFilterStats?.rejectedCount ?? 0}
+            </span>
+          </div>
+
+          <div className="bg-slate-950/80 border border-slate-800 rounded-xl px-3.5 py-2.5">
+            <span className="text-[10px] text-slate-400 uppercase block">Post-Only Maker (OKX)</span>
+            <span className="font-bold text-emerald-400 mt-0.5 block">
+              {health?.makerExecutionStats?.makerFillsCount ?? 0} Maker /{' '}
+              {health?.makerExecutionStats?.takerFallbacksCount ?? 0} Fallb. · экон. $
+              {(health?.makerExecutionStats?.estimatedFeeSavedUsdt ?? 0).toFixed(2)}
+            </span>
+          </div>
+
+          <div className="bg-slate-950/80 border border-slate-800 rounded-xl px-3.5 py-2.5">
+            <span className="text-[10px] text-slate-400 uppercase block">OKX Поток (OI + CVD + Liq)</span>
+            <span className="font-bold text-slate-200 mt-0.5 block">
+              OI {(health?.microstructureSummary?.btcOiChangePct ?? 0) >= 0 ? '+' : ''}
+              {(health?.microstructureSummary?.btcOiChangePct ?? 0).toFixed(2)}% · Buy{' '}
+              {((health?.microstructureSummary?.btcTakerBuyRatio ?? 0.5) * 100).toFixed(0)}% · Liq $
+              {Math.round((health?.microstructureSummary?.totalLiqUsd15m ?? 0) / 1000)}k
+            </span>
+          </div>
+        </div>
+
         <div className="mt-3 px-3.5 py-2 rounded-lg bg-slate-950/70 border border-slate-800/80 text-[11px] font-mono text-slate-300 flex flex-wrap items-center justify-between gap-2">
           <span>
             Политика Kill-Switch:{' '}

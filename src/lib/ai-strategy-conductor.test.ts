@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   STRATEGY_CATALOG_14,
+  NEXT_GEN_ALPHA_STRATEGIES_3,
+  FULL_STRATEGY_CATALOG,
   detectActiveMarketEvents,
   computeLiveBtcImpulseMetrics,
   evaluateBtcBounceShortVeto,
@@ -813,4 +815,49 @@ test('evaluateConsecutiveLossGuard enforces 2-loss direction pause (45m), 3-loss
     nowTs: now,
   });
   assert.equal(afterShortWinDirReset.allowed, true);
+});
+
+test('NEXT_GEN_ALPHA_STRATEGIES_3 start safely in SHADOW mode and extend FULL_STRATEGY_CATALOG to 17 distinct strategies', () => {
+  assert.equal(NEXT_GEN_ALPHA_STRATEGIES_3.length, 3);
+  assert.equal(FULL_STRATEGY_CATALOG.length, 17);
+  const ids = new Set(FULL_STRATEGY_CATALOG.map((s) => s.agentId));
+  assert.equal(ids.size, 17);
+
+  for (const s of NEXT_GEN_ALPHA_STRATEGIES_3) {
+    assert.equal(s.defaultMode, 'SHADOW');
+    assert.equal(s.defaultEnabled, true);
+    assert.ok(s.riskPerTradePct >= 0.65 && s.riskPerTradePct <= 0.85);
+  }
+
+  const prompt = buildAiConductorPrompt(
+    {
+      regimeLabel: 'RANGE',
+      primaryEvent: 'LOW_VOL_RANGE',
+      secondaryEvents: [],
+      eventLabelRu: 'Боковик',
+      btcPrice: 68000,
+      btcChange24hPct: 0.4,
+      btcEmaTrendBps: 1.5,
+      btcVwapDevPct: 0.1,
+      marketBreadthPct: 52,
+      avgAtrPct: 2.1,
+      maxCrowdSharePct: 70,
+      crowdedSymbols: [],
+      isMacroBlocked: false,
+      isNightSession: false,
+      openPositionsCount: 1,
+      workingCapitalUsdt: 300,
+      microstructureContext: {
+        quantRegime: 'CHOP_SIDEWAYS',
+        avgVpin: 0.48,
+        btcOiChangePct: 1.25,
+        btcTakerBuyRatio: 0.56,
+        totalLiqUsd15m: 310000,
+      },
+    },
+    []
+  );
+  assert.ok(prompt.includes('Бык против Медведя'));
+  assert.ok(prompt.includes('CHOP_SIDEWAYS'));
+  assert.ok(prompt.includes('TakerBuy=56%'));
 });

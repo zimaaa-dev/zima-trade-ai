@@ -97,6 +97,38 @@ export interface SystemHealth {
     tpSlRatio: number;
     botTradingEnabled: boolean;
   };
+  quantRegime?: {
+    state: 'QUIET_TREND' | 'CHOP_SIDEWAYS' | 'LIQUIDATION_CHAOS';
+    labelRu: string;
+    avgVpin: number;
+  };
+  microstructureSummary?: {
+    btcOiChangePct: number;
+    btcTakerBuyRatio: number;
+    btcQuadrant: string;
+    btcOfiNormalized: number;
+    btcVampBiasBps: number;
+    totalLiqUsd15m: number;
+    updatedAt: number;
+  };
+  metaFilterStats?: {
+    totalEvaluated: number;
+    passedCount: number;
+    rejectedCount: number;
+    lastRejectReason?: string;
+    lastMetaProbability?: number;
+  };
+  makerExecutionStats?: {
+    makerFillsCount: number;
+    takerFallbacksCount: number;
+    directMarketCount: number;
+    estimatedFeeSavedUsdt: number;
+  };
+  shadowLabSummary?: {
+    openShadowPositionsCount: number;
+    shadowTradesCount: number;
+    shadowNetPnlUsdt: number;
+  };
 }
 
 export const DEFAULT_SYSTEM_HEALTH: SystemHealth = {

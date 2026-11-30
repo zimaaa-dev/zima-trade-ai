@@ -311,6 +311,7 @@ import {
 } from './src/lib/bot-learning-math.ts';
 import {
   STRATEGY_CATALOG_14,
+  FULL_STRATEGY_CATALOG,
   EVENT_LABELS_RU,
   detectActiveMarketEvents,
   evaluateSameDirectionCorrelationCap,
@@ -342,12 +343,27 @@ import {
   buildOkxV5Headers,
   buildOkxSetLeveragePayload,
   buildOkxMarketOrderPayload,
+  buildOkxPostOnlyOrderPayload,
+  buildOkxCancelOrderPayload,
   buildOkxAmendAlgoPayload,
   OKX_PRIMARY_API_BASE,
   isTransientOkxRetryable,
   type OkxSwapInstrument,
   type OkxPositionMode,
 } from './src/lib/okx-exchange.ts';
+import {
+  computeDynamicOfiAndVamp,
+  computeVpinToxicity,
+  evaluateOiCvdRegime,
+  evaluateLiquidationCascadeSignal,
+  classifyQuantMarketRegime,
+  evaluateMetaLabelQualityGate,
+  computeBetaRelativeStrength,
+  buildPostOnlyMakerPlan,
+  type QuantMarketRegimeState,
+  type OiPriceQuadrant,
+  type CvdDivergenceType,
+} from './src/lib/microstructure-alpha.ts';
 import {
   parseTelegramSignalPost,
   parseMarketNewsHeadline,
@@ -906,6 +922,34 @@ interface AppSystemState {
   shadowCandidates: ShadowCandidate[];
   shadowTrades: ShadowTradeRecord[];
   shadowEvaluations: ShadowEvaluationReport[];
+  shadowOpenPositions?: any[];
+  quantRegime?: {
+    state: QuantMarketRegimeState;
+    labelRu: string;
+    avgVpin: number;
+  };
+  microstructureSummary?: {
+    btcOiChangePct: number;
+    btcTakerBuyRatio: number;
+    btcQuadrant: string;
+    btcOfiNormalized: number;
+    btcVampBiasBps: number;
+    totalLiqUsd15m: number;
+    updatedAt: number;
+  };
+  metaFilterStats?: {
+    totalEvaluated: number;
+    passedCount: number;
+    rejectedCount: number;
+    lastRejectReason?: string;
+    lastMetaProbability?: number;
+  };
+  makerExecutionStats?: {
+    makerFillsCount: number;
+    takerFallbacksCount: number;
+    directMarketCount: number;
+    estimatedFeeSavedUsdt: number;
+  };
   killSwitchPolicy: KillSwitchPolicyMode;
 }
 
@@ -948,7 +992,7 @@ function buildDefaultAgentFromSpec(spec: StrategySeedSpec) {
     strategyFamily: spec.strategyFamily,
     preferredEvents: [...spec.preferredEvents],
     directionBias: spec.directionBias,
-    mode: 'LIVE' as const,
+    mode: (spec.defaultMode || 'LIVE') as 'LIVE' | 'SHADOW' | 'QUARANTINE' | 'DISABLED',
     sha256: computeBrainSha256(spec.agentId, brain.weights, 1),
     tradesCount: 0,
     profitFactor: 1.5,
@@ -1174,7 +1218,7 @@ const systemState: AppSystemState = {
     },
   ],
   parsedNewsFeed: [],
-  agents: STRATEGY_CATALOG_14.map((spec) => buildDefaultAgentFromSpec(spec)),
+  agents: FULL_STRATEGY_CATALOG.map((spec) => buildDefaultAgentFromSpec(spec)),
   telegramBot: {
     enabled: true,
     botToken: DEFAULT_TG_BOT_TOKEN,
@@ -1250,6 +1294,32 @@ const systemState: AppSystemState = {
   shadowCandidates: createDefaultShadowCandidates(),
   shadowTrades: [],
   shadowEvaluations: [],
+  shadowOpenPositions: [],
+  quantRegime: {
+    state: 'CHOP_SIDEWAYS',
+    labelRu: 'Боковая пила (Chop)',
+    avgVpin: 0.35,
+  },
+  microstructureSummary: {
+    btcOiChangePct: 0,
+    btcTakerBuyRatio: 0.5,
+    btcQuadrant: 'NEUTRAL',
+    btcOfiNormalized: 0,
+    btcVampBiasBps: 0,
+    totalLiqUsd15m: 0,
+    updatedAt: Date.now(),
+  },
+  metaFilterStats: {
+    totalEvaluated: 0,
+    passedCount: 0,
+    rejectedCount: 0,
+  },
+  makerExecutionStats: {
+    makerFillsCount: 0,
+    takerFallbacksCount: 0,
+    directMarketCount: 0,
+    estimatedFeeSavedUsdt: 0,
+  },
   killSwitchPolicy: 'BLOCK_NEW_ENTRIES_ONLY',
 };
 
@@ -1323,6 +1393,11 @@ function buildPersistPayload() {
     shadowCandidates: systemState.shadowCandidates || [],
     shadowTrades: (systemState.shadowTrades || []).slice(0, 300),
     shadowEvaluations: (systemState.shadowEvaluations || []).slice(0, 40),
+    shadowOpenPositions: (systemState.shadowOpenPositions || []).slice(0, 30),
+    quantRegime: systemState.quantRegime,
+    microstructureSummary: systemState.microstructureSummary,
+    metaFilterStats: systemState.metaFilterStats,
+    makerExecutionStats: systemState.makerExecutionStats,
     killSwitchPolicy: systemState.killSwitchPolicy || 'BLOCK_NEW_ENTRIES_ONLY',
   };
 }
@@ -1905,10 +1980,31 @@ function loadPersistedState(): void {
           })),
         };
       }
+      if (Array.isArray(parsed.shadowTrades)) {
+        systemState.shadowTrades = parsed.shadowTrades.slice(0, 300);
+      }
+      if (Array.isArray(parsed.shadowEvaluations)) {
+        systemState.shadowEvaluations = parsed.shadowEvaluations.slice(0, 40);
+      }
+      if (Array.isArray(parsed.shadowOpenPositions)) {
+        systemState.shadowOpenPositions = parsed.shadowOpenPositions.slice(0, 30);
+      }
+      if (parsed.quantRegime && typeof parsed.quantRegime === 'object') {
+        systemState.quantRegime = parsed.quantRegime;
+      }
+      if (parsed.microstructureSummary && typeof parsed.microstructureSummary === 'object') {
+        systemState.microstructureSummary = parsed.microstructureSummary;
+      }
+      if (parsed.metaFilterStats && typeof parsed.metaFilterStats === 'object') {
+        systemState.metaFilterStats = parsed.metaFilterStats;
+      }
+      if (parsed.makerExecutionStats && typeof parsed.makerExecutionStats === 'object') {
+        systemState.makerExecutionStats = parsed.makerExecutionStats;
+      }
       if (Array.isArray(parsed.agents) && parsed.agents.length > 0) {
-        const catalogDefaults = STRATEGY_CATALOG_14.map((spec) => buildDefaultAgentFromSpec(spec));
+        const catalogDefaults = FULL_STRATEGY_CATALOG.map((spec) => buildDefaultAgentFromSpec(spec));
         systemState.agents = catalogDefaults.map((defaultAgent) => {
-          const spec = STRATEGY_CATALOG_14.find((s) => s.agentId === defaultAgent.agentId)!;
+          const spec = FULL_STRATEGY_CATALOG.find((s) => s.agentId === defaultAgent.agentId)!;
           const saved = parsed.agents.find((a: any) => a.agentId === defaultAgent.agentId);
           if (!saved) return defaultAgent;
           const freshDefaultBrain = defaultAgent.brain;
@@ -1945,8 +2041,16 @@ function loadPersistedState(): void {
           ).length;
           const realOnlineUpdatesCount = cleanHistory.length - realEpochsCount;
 
+          const resolvedMode: 'LIVE' | 'SHADOW' | 'QUARANTINE' | 'DISABLED' =
+            saved.mode === 'SHADOW' || saved.mode === 'LIVE' || saved.mode === 'QUARANTINE' || saved.mode === 'DISABLED'
+              ? saved.mode
+              : spec.defaultMode || 'LIVE';
+
           const realAgentTrades = systemState.closedTrades.filter(
             (t) => t.botId === defaultAgent.agentId
+          );
+          const shadowAgentTrades = (systemState.shadowTrades || []).filter(
+            (t) => t.baseStrategyId === defaultAgent.agentId
           );
 
           const rawMutationCount = Math.max(0, Number(saved.mutationCount) || 0);
@@ -1955,6 +2059,7 @@ function loadPersistedState(): void {
           return {
             ...defaultAgent,
             ...saved,
+            mode: resolvedMode,
             strategyFamily: spec.strategyFamily,
             preferredEvents: [...spec.preferredEvents],
             directionBias: spec.directionBias,
@@ -1994,7 +2099,10 @@ function loadPersistedState(): void {
               typeof saved.dynamicScreenerScan === 'boolean'
                 ? saved.dynamicScreenerScan
                 : spec.dynamicScreenerScan,
-            tradesCount: realAgentTrades.length,
+            tradesCount:
+              resolvedMode === 'SHADOW'
+                ? Math.max(realAgentTrades.length, shadowAgentTrades.length)
+                : realAgentTrades.length,
             virtualBalance:
               isLegacy10k || typeof saved.virtualBalance !== 'number' || saved.virtualBalance > 500
                 ? 20.0
@@ -2053,12 +2161,6 @@ function loadPersistedState(): void {
           autoApplyAllowed: false as const,
           params: { ...(c.params || {}), dcaEnabled: false as const },
         }));
-      }
-      if (Array.isArray(parsed.shadowTrades)) {
-        systemState.shadowTrades = parsed.shadowTrades.slice(0, 300);
-      }
-      if (Array.isArray(parsed.shadowEvaluations)) {
-        systemState.shadowEvaluations = parsed.shadowEvaluations.slice(0, 40);
       }
       if (
         parsed.killSwitchPolicy === 'BLOCK_NEW_ENTRIES_ONLY' ||
@@ -3667,6 +3769,176 @@ async function fetchRealOkxFundingRate(symbol: string): Promise<{ fundingRate: n
     : { fundingRate: 0.0001, nextFundingTime: now + 3600000 };
 }
 
+const cachedOkxOpenInterest: Record<
+  string,
+  { oiUsd: number; oiChangePct: number; history: Array<{ oiUsd: number; ts: number }>; fetchedAt: number }
+> = {};
+
+async function fetchRealOkxOpenInterest(symbol: string): Promise<{ oiUsd: number; oiChangePct: number }> {
+  const sym = symbol.toUpperCase();
+  const cached = cachedOkxOpenInterest[sym];
+  const now = Date.now();
+  if (cached && now - cached.fetchedAt < 45_000) {
+    return { oiUsd: cached.oiUsd, oiChangePct: cached.oiChangePct };
+  }
+  try {
+    const instId = toOkxSwapInstId(sym);
+    const { ok, data } = await fetchOkxPublicJson(
+      `/api/v5/public/open-interest?instType=SWAP&instId=${encodeURIComponent(instId)}`,
+      3000
+    );
+    const item = Array.isArray(data?.data) ? data.data[0] : null;
+    if (ok && item) {
+      const oiUsd = parseFloat(item.oiUsd || item.oiCcy || '0') || 0;
+      const prevHist = (cached?.history || []).filter((h) => now - h.ts <= 20 * 60_000);
+      const nextHist = oiUsd > 0 ? [...prevHist, { oiUsd, ts: now }].slice(-12) : prevHist;
+      const baseOi = nextHist.length >= 2 ? nextHist[0].oiUsd : oiUsd;
+      const oiChangePct = baseOi > 0 ? Number((((oiUsd - baseOi) / baseOi) * 100).toFixed(3)) : 0;
+      cachedOkxOpenInterest[sym] = { oiUsd, oiChangePct, history: nextHist, fetchedAt: now };
+      return { oiUsd, oiChangePct };
+    }
+  } catch {
+    // ignore OKX OI fetch error
+  }
+  return cached ? { oiUsd: cached.oiUsd, oiChangePct: cached.oiChangePct } : { oiUsd: 0, oiChangePct: 0 };
+}
+
+const cachedOkxTakerFlow: Record<string, { takerBuyRatio: number; cvdDeltaPct: number; fetchedAt: number }> = {};
+
+async function fetchRealOkxTakerFlowCvd(symbol: string): Promise<{ takerBuyRatio: number; cvdDeltaPct: number }> {
+  const sym = symbol.toUpperCase();
+  const baseCcy = sym.endsWith('USDT') ? sym.slice(0, -4) : sym;
+  if (!baseCcy || baseCcy === 'XAU') {
+    return { takerBuyRatio: 0.5, cvdDeltaPct: 0 };
+  }
+  const cached = cachedOkxTakerFlow[sym];
+  const now = Date.now();
+  if (cached && now - cached.fetchedAt < 45_000) {
+    return { takerBuyRatio: cached.takerBuyRatio, cvdDeltaPct: cached.cvdDeltaPct };
+  }
+  try {
+    const instId = toOkxSwapInstId(sym);
+    let { ok, data } = await fetchOkxPublicJson(
+      `/api/v5/rubik/stat/taker-volume-contract?instId=${encodeURIComponent(instId)}&period=5m`,
+      3000
+    );
+    if (!ok || !Array.isArray(data?.data) || data.data.length === 0) {
+      const fallback = await fetchOkxPublicJson(
+        `/api/v5/rubik/stat/taker-volume?ccy=${encodeURIComponent(baseCcy)}&instType=CONTRACTS&period=5m`,
+        3000
+      );
+      ok = fallback.ok;
+      data = fallback.data;
+    }
+    const rows = Array.isArray(data?.data) ? data.data : [];
+    if (ok && rows.length > 0) {
+      const recent = rows.slice(0, 3);
+      let buySum = 0;
+      let sellSum = 0;
+      for (const row of recent) {
+        if (Array.isArray(row)) {
+          // [ts, sellVol, buyVol] on OKX rubik taker-volume
+          sellSum += Math.max(0, parseFloat(String(row[1] || '0')) || 0);
+          buySum += Math.max(0, parseFloat(String(row[2] || '0')) || 0);
+        } else if (row && typeof row === 'object') {
+          sellSum += Math.max(0, parseFloat(String(row.sellVol || row.sVol || '0')) || 0);
+          buySum += Math.max(0, parseFloat(String(row.buyVol || row.bVol || '0')) || 0);
+        }
+      }
+      const total = buySum + sellSum;
+      if (total > 0) {
+        const takerBuyRatio = Number((buySum / total).toFixed(3));
+        const cvdDeltaPct = Number((((buySum - sellSum) / total) * 100).toFixed(2));
+        cachedOkxTakerFlow[sym] = { takerBuyRatio, cvdDeltaPct, fetchedAt: now };
+        return { takerBuyRatio, cvdDeltaPct };
+      }
+    }
+  } catch {
+    // ignore OKX taker volume fetch error
+  }
+  return cached ? { takerBuyRatio: cached.takerBuyRatio, cvdDeltaPct: cached.cvdDeltaPct } : { takerBuyRatio: 0.5, cvdDeltaPct: 0 };
+}
+
+const cachedOkxLiquidations: Record<
+  string,
+  { liqLongUsd15m: number; liqShortUsd15m: number; recentPeakLiqUsd: number; fetchedAt: number }
+> = {};
+
+async function fetchRealOkxLiquidationOrders(
+  symbol: string
+): Promise<{ liqLongUsd15m: number; liqShortUsd15m: number; recentPeakLiqUsd: number }> {
+  const sym = symbol.toUpperCase();
+  const baseCcy = sym.endsWith('USDT') ? sym.slice(0, -4) : sym;
+  if (!baseCcy || baseCcy === 'XAU') {
+    return { liqLongUsd15m: 0, liqShortUsd15m: 0, recentPeakLiqUsd: 0 };
+  }
+  const cached = cachedOkxLiquidations[sym];
+  const now = Date.now();
+  if (cached && now - cached.fetchedAt < 45_000) {
+    return {
+      liqLongUsd15m: cached.liqLongUsd15m,
+      liqShortUsd15m: cached.liqShortUsd15m,
+      recentPeakLiqUsd: cached.recentPeakLiqUsd,
+    };
+  }
+  try {
+    const uly = `${baseCcy}-USDT`;
+    const { ok, data } = await fetchOkxPublicJson(
+      `/api/v5/public/liquidation-orders?instType=SWAP&state=filled&uly=${encodeURIComponent(uly)}`,
+      3000
+    );
+    const groups = Array.isArray(data?.data) ? data.data : [];
+    if (ok && groups.length > 0) {
+      const inst = getOkxSwapInstrument(sym) || okxSwapInstrumentsCache[sym];
+      const ctVal = inst?.ctVal || 1;
+      let liqLongUsd15m = 0;
+      let liqShortUsd15m = 0;
+      let recentPeakLiqUsd = 0;
+      const cutoffTs = now - 15 * 60_000;
+      for (const grp of groups) {
+        const details = Array.isArray(grp?.details) ? grp.details : [];
+        for (const d of details) {
+          const ts = parseInt(String(d?.ts || '0'), 10);
+          if (ts > 0 && ts < cutoffTs) continue;
+          const sz = parseFloat(String(d?.sz || '0')) || 0;
+          const bkPx = parseFloat(String(d?.bkPx || '0')) || 0;
+          const usdVal = sz * ctVal * bkPx;
+          if (!Number.isFinite(usdVal) || usdVal <= 0) continue;
+          if (usdVal > recentPeakLiqUsd) recentPeakLiqUsd = usdVal;
+          const posSide = String(d?.posSide || '').toLowerCase();
+          const side = String(d?.side || '').toLowerCase();
+          if (posSide === 'long' || (posSide !== 'short' && side === 'sell')) {
+            liqLongUsd15m += usdVal;
+          } else {
+            liqShortUsd15m += usdVal;
+          }
+        }
+      }
+      const resObj = {
+        liqLongUsd15m: Number(liqLongUsd15m.toFixed(0)),
+        liqShortUsd15m: Number(liqShortUsd15m.toFixed(0)),
+        recentPeakLiqUsd: Number(recentPeakLiqUsd.toFixed(0)),
+        fetchedAt: now,
+      };
+      cachedOkxLiquidations[sym] = resObj;
+      return {
+        liqLongUsd15m: resObj.liqLongUsd15m,
+        liqShortUsd15m: resObj.liqShortUsd15m,
+        recentPeakLiqUsd: resObj.recentPeakLiqUsd,
+      };
+    }
+  } catch {
+    // ignore OKX liquidation fetch error
+  }
+  return cached
+    ? {
+        liqLongUsd15m: cached.liqLongUsd15m,
+        liqShortUsd15m: cached.liqShortUsd15m,
+        recentPeakLiqUsd: cached.recentPeakLiqUsd,
+      }
+    : { liqLongUsd15m: 0, liqShortUsd15m: 0, recentPeakLiqUsd: 0 };
+}
+
 const cachedOkxCrowdRatio: Record<string, { ratio: number | null; fetchedAt: number }> = {};
 const CROWD_SNAPSHOT_SYMBOLS = ['BTCUSDT', 'SOLUSDT', 'XRPUSDT', 'DOGEUSDT', 'SUIUSDT'];
 let lastCrowdSnapshotBgFetchTs = 0;
@@ -4572,6 +4844,10 @@ async function executeRealOkxLiveEntry(params: {
   priceDecimals?: number;
   strategyId?: string;
   virtualPortfolioId?: string;
+  executionMode?: 'POST_ONLY_MAKER' | 'MARKET';
+  limitPrice?: number;
+  maxWaitMs?: number;
+  expectedFeeSavingsBps?: number;
 }): Promise<{
   attempted: boolean;
   ok: boolean;
@@ -4583,6 +4859,8 @@ async function executeRealOkxLiveEntry(params: {
   averageFillPrice?: number;
   feeUsdt?: number;
   protectionVerified?: boolean;
+  filledAsMaker?: boolean;
+  executionModeUsed?: 'POST_ONLY_MAKER' | 'MARKET';
   retMsg: string;
 }> {
   if (!areOkxKeysConfigured()) {
@@ -4609,6 +4887,15 @@ async function executeRealOkxLiveEntry(params: {
     return { attempted: false, ok: false, executedBaseQty: 0, retMsg: conv.reason || 'Конвертация контрактов OKX не удалась' };
   }
 
+  if (!systemState.makerExecutionStats) {
+    systemState.makerExecutionStats = {
+      makerFillsCount: 0,
+      takerFallbacksCount: 0,
+      directMarketCount: 0,
+      estimatedFeeSavedUsdt: 0,
+    };
+  }
+
   // 1. Ensure isolated leverage on OKX SWAP
   const levPayload = buildOkxSetLeveragePayload({
     symbol: params.symbol,
@@ -4630,13 +4917,233 @@ async function executeRealOkxLiveEntry(params: {
     };
   }
 
-  // 2. Place Market Entry with deterministic clOrdId + attached Algo SL/TP
-  const clOrdId = generateDeterministicClOrdId('zt');
+  // 2. Smart Execution: Optional Post-Only Maker limit entry (0.02% fee) with timed cancel & Market fallback (0.05%)
+  const createdTs = Date.now();
+  let clOrdId = generateDeterministicClOrdId('zt');
+  let orderId: string | undefined;
+  let filledAsMaker = false;
+  let makerPartialBaseQty = 0;
+  let makerPartialAvgPx = 0;
+  let makerPartialFee = 0;
+  let remainingContractsSz = conv.contractsSz;
+  let shouldRunMarketOrder = true;
+  let usedFallback = false;
+
+  if (params.executionMode === 'POST_ONLY_MAKER' && params.limitPrice && params.limitPrice > 0) {
+    const makerClOrdId = generateDeterministicClOrdId('zm');
+    const makerAttachAlgoClOrdId = generateDeterministicClOrdId('za');
+    const makerPayload = buildOkxPostOnlyOrderPayload({
+      symbol: params.symbol,
+      side: params.side,
+      contractsSz: conv.contractsSz,
+      limitPrice: params.limitPrice,
+      slTriggerPrice: params.slPrice,
+      tpTriggerPrice: params.tpPrice,
+      priceDecimals: params.priceDecimals ?? 4,
+      clOrdId: makerClOrdId,
+      attachAlgoClOrdId: makerAttachAlgoClOrdId,
+      posMode: systemState.okxPosMode || 'net_mode',
+    });
+
+    const makerRes = await executeOkxPrivateRequest({
+      method: 'POST',
+      requestPath: '/api/v5/trade/order',
+      bodyObj: makerPayload,
+    });
+    const mItem = Array.isArray(makerRes.data) ? makerRes.data[0] : null;
+    const makerOrdId = mItem?.ordId ? String(mItem.ordId) : undefined;
+
+    if (makerRes.ok && (!mItem || mItem.sCode === '0') && makerOrdId) {
+      const waitDeadline = Date.now() + Math.min(3500, Math.max(1200, params.maxWaitMs || 3000));
+      let makerFill = parseOkxOrderDetails({
+        orderRow: null,
+        instrument: inst,
+        requestedBaseQty: conv.actualBaseQty,
+      });
+
+      while (Date.now() < waitDeadline) {
+        await new Promise((r) => setTimeout(r, 700));
+        const row = await queryOkxOrderByClientOrOrderId({
+          symbol: params.symbol,
+          ordId: makerOrdId,
+          clOrdId: makerClOrdId,
+        });
+        if (row) {
+          makerFill = parseOkxOrderDetails({
+            orderRow: row,
+            instrument: inst,
+            requestedBaseQty: conv.actualBaseQty,
+          });
+          if (makerFill.state === 'filled') {
+            break;
+          }
+          if (makerFill.isTerminal && !makerFill.hasAnyFill) {
+            break;
+          }
+        }
+      }
+
+      if (makerFill.state !== 'filled' && !makerFill.isTerminal) {
+        await executeOkxPrivateRequest({
+          method: 'POST',
+          requestPath: '/api/v5/trade/cancel-order',
+          bodyObj: buildOkxCancelOrderPayload({
+            symbol: params.symbol,
+            ordId: makerOrdId,
+            clOrdId: makerClOrdId,
+          }),
+        }).catch(() => null);
+
+        const finalRow = await queryOkxOrderByClientOrOrderId({
+          symbol: params.symbol,
+          ordId: makerOrdId,
+          clOrdId: makerClOrdId,
+        });
+        if (finalRow) {
+          makerFill = parseOkxOrderDetails({
+            orderRow: finalRow,
+            instrument: inst,
+            requestedBaseQty: conv.actualBaseQty,
+          });
+        }
+      }
+
+      if (makerFill.state === 'filled' && makerFill.filledBaseQty > 0) {
+        shouldRunMarketOrder = false;
+        filledAsMaker = true;
+        orderId = makerOrdId;
+        clOrdId = makerClOrdId;
+        const estNotional = (makerFill.avgPx || params.limitPrice) * makerFill.filledBaseQty;
+        systemState.makerExecutionStats.makerFillsCount += 1;
+        systemState.makerExecutionStats.estimatedFeeSavedUsdt = Number(
+          (systemState.makerExecutionStats.estimatedFeeSavedUsdt + estNotional * 0.0003).toFixed(4)
+        );
+
+        let algoId = (await fetchOkxPendingAlgoId(params.symbol)) || undefined;
+        let fallbackSlConfirmed = false;
+        if (!algoId && params.slPrice && params.slPrice > 0) {
+          const slSide = params.side === 'LONG' ? 'sell' : 'buy';
+          const prec = params.priceDecimals ?? 4;
+          const standaloneSl = await executeOkxPrivateRequest({
+            method: 'POST',
+            requestPath: '/api/v5/trade/order-algo',
+            bodyObj: {
+              instId: toOkxSwapInstId(params.symbol),
+              tdMode: 'isolated',
+              side: slSide,
+              ordType: 'conditional',
+              sz: conv.contractsSz,
+              reduceOnly: true,
+              slTriggerPx: Number(params.slPrice).toFixed(prec),
+              slOrdPx: '-1',
+              slTriggerPxType: 'mark',
+              ...(systemState.okxPosMode === 'long_short_mode'
+                ? { posSide: params.side === 'LONG' ? 'long' : 'short' }
+                : {}),
+            },
+          }).catch(() => ({ ok: false, data: null }));
+          const slItem = Array.isArray(standaloneSl.data) ? standaloneSl.data[0] : null;
+          if (standaloneSl.ok && slItem?.algoId) {
+            algoId = String(slItem.algoId);
+            fallbackSlConfirmed = true;
+          }
+        }
+        const protVerdict = evaluateProtectionSafety({
+          filledBaseQty: makerFill.filledBaseQty,
+          algoId: algoId || null,
+          fallbackSlOrderConfirmed: fallbackSlConfirmed,
+        });
+        const orderRec: ExchangeOrderRecord = {
+          clientOrderId: makerClOrdId,
+          exchangeOrderId: makerOrdId,
+          strategyId: params.strategyId || 'unknown',
+          virtualPortfolioId: params.virtualPortfolioId || params.strategyId || 'default',
+          symbol: params.symbol,
+          side: params.side,
+          requestedQty: conv.actualBaseQty,
+          filledQty: makerFill.filledBaseQty,
+          averageFillPrice: makerFill.avgPx || params.limitPrice,
+          fee: makerFill.feeUsdt,
+          status: 'FILLED',
+          createdAt: createdTs,
+          updatedAt: Date.now(),
+          protectionAlgoId: algoId || null,
+          protectionVerified: protVerdict.protectionVerified,
+        };
+        systemState.exchangeOrders.unshift(orderRec);
+        if (systemState.exchangeOrders.length > 200) systemState.exchangeOrders.pop();
+
+        return {
+          attempted: true,
+          ok: true,
+          orderId: makerOrdId,
+          clientOrderId: makerClOrdId,
+          algoId,
+          contractsSz: conv.contractsSz,
+          executedBaseQty: makerFill.filledBaseQty,
+          averageFillPrice: makerFill.avgPx || params.limitPrice,
+          feeUsdt: makerFill.feeUsdt,
+          protectionVerified: protVerdict.protectionVerified,
+          filledAsMaker: true,
+          executionModeUsed: 'POST_ONLY_MAKER',
+          retMsg: 'OK (Post-Only Maker)',
+        };
+      } else if (makerFill.hasAnyFill && makerFill.filledBaseQty > 0) {
+        makerPartialBaseQty = makerFill.filledBaseQty;
+        makerPartialAvgPx = makerFill.avgPx || params.limitPrice;
+        makerPartialFee = makerFill.feeUsdt;
+        const remBase = Math.max(0, conv.actualBaseQty - makerPartialBaseQty);
+        const remConv = convertBaseQtyToOkxContracts(remBase, inst);
+        if (!remConv.ok) {
+          shouldRunMarketOrder = false;
+          filledAsMaker = true;
+          orderId = makerOrdId;
+          clOrdId = makerClOrdId;
+          const estNotional = makerPartialAvgPx * makerPartialBaseQty;
+          systemState.makerExecutionStats.makerFillsCount += 1;
+          systemState.makerExecutionStats.estimatedFeeSavedUsdt = Number(
+            (systemState.makerExecutionStats.estimatedFeeSavedUsdt + estNotional * 0.0003).toFixed(4)
+          );
+          let algoId = (await fetchOkxPendingAlgoId(params.symbol)) || undefined;
+          return {
+            attempted: true,
+            ok: true,
+            orderId: makerOrdId,
+            clientOrderId: makerClOrdId,
+            algoId,
+            contractsSz: String(makerFill.filledContracts || conv.contractsSz),
+            executedBaseQty: makerPartialBaseQty,
+            averageFillPrice: makerPartialAvgPx,
+            feeUsdt: makerPartialFee,
+            protectionVerified: Boolean(algoId),
+            filledAsMaker: true,
+            executionModeUsed: 'POST_ONLY_MAKER',
+            retMsg: 'OK (Partial Post-Only Maker)',
+          };
+        }
+        remainingContractsSz = remConv.contractsSz;
+        usedFallback = true;
+      } else {
+        usedFallback = true;
+      }
+    } else {
+      usedFallback = true;
+    }
+
+    if (shouldRunMarketOrder && usedFallback) {
+      systemState.makerExecutionStats.takerFallbacksCount += 1;
+    }
+  } else {
+    systemState.makerExecutionStats.directMarketCount += 1;
+  }
+
+  // 2b. Place Market Entry with deterministic clOrdId + attached Algo SL/TP
+  clOrdId = generateDeterministicClOrdId('zt');
   const attachAlgoClOrdId = generateDeterministicClOrdId('za');
   const orderPayload = buildOkxMarketOrderPayload({
     symbol: params.symbol,
     side: params.side,
-    contractsSz: conv.contractsSz,
+    contractsSz: remainingContractsSz,
     slTriggerPrice: params.slPrice,
     tpTriggerPrice: params.tpPrice,
     priceDecimals: params.priceDecimals ?? 4,
@@ -4645,7 +5152,6 @@ async function executeRealOkxLiveEntry(params: {
     posMode: systemState.okxPosMode || 'net_mode',
   });
 
-  const createdTs = Date.now();
   const ordRes = await executeOkxPrivateRequest({
     method: 'POST',
     requestPath: '/api/v5/trade/order',
@@ -4653,7 +5159,7 @@ async function executeRealOkxLiveEntry(params: {
   });
 
   let item = Array.isArray(ordRes.data) ? ordRes.data[0] : null;
-  let orderId: string | undefined = item?.ordId ? String(item.ordId) : undefined;
+  orderId = item?.ordId ? String(item.ordId) : undefined;
 
   // Idempotent timeout recovery: lookup original order by clOrdId before retrying or marking failed
   if ((!ordRes.ok || (item && item.sCode !== '0')) && shouldLookupOrderBeforeRetry({ submitOk: ordRes.ok, errorMsg: item?.sMsg || ordRes.retMsg })) {
@@ -4722,7 +5228,7 @@ async function executeRealOkxLiveEntry(params: {
   }
 
   const confirmedQty = parsedFill.found ? parsedFill.filledBaseQty : 0;
-  if (parsedFill.found && confirmedQty <= 0 && parsedFill.isTerminal) {
+  if (parsedFill.found && confirmedQty <= 0 && parsedFill.isTerminal && makerPartialBaseQty <= 0) {
     const canceledRec: ExchangeOrderRecord = {
       clientOrderId: clOrdId,
       exchangeOrderId: orderId || null,
@@ -4752,7 +5258,18 @@ async function executeRealOkxLiveEntry(params: {
     };
   }
 
-  const finalExecutedBaseQty = confirmedQty > 0 ? confirmedQty : conv.actualBaseQty;
+  const mktExecutedQty = confirmedQty > 0 ? confirmedQty : conv.actualBaseQty - makerPartialBaseQty;
+  const finalExecutedBaseQty = Number((makerPartialBaseQty + Math.max(0, mktExecutedQty)).toFixed(8));
+  const blendedAvgPx =
+    makerPartialBaseQty > 0 && makerPartialAvgPx > 0 && parsedFill.avgPx > 0
+      ? Number(
+          (
+            (makerPartialAvgPx * makerPartialBaseQty + parsedFill.avgPx * mktExecutedQty) /
+            Math.max(1e-8, finalExecutedBaseQty)
+          ).toFixed(params.priceDecimals ?? 4)
+        )
+      : parsedFill.avgPx || makerPartialAvgPx || 0;
+  const totalFeeUsdt = Number((makerPartialFee + parsedFill.feeUsdt).toFixed(6));
 
   // 4. Verify protective Algo SL exists on OKX; if missing after fill, attempt one standalone conditional SL attach
   let algoId = (await fetchOkxPendingAlgoId(params.symbol)) || undefined;
@@ -4760,6 +5277,7 @@ async function executeRealOkxLiveEntry(params: {
   if (!algoId && params.slPrice && params.slPrice > 0) {
     const slSide = params.side === 'LONG' ? 'sell' : 'buy';
     const prec = params.priceDecimals ?? 4;
+    const totalConv = convertBaseQtyToOkxContracts(finalExecutedBaseQty, inst);
     const standaloneSl = await executeOkxPrivateRequest({
       method: 'POST',
       requestPath: '/api/v5/trade/order-algo',
@@ -4768,7 +5286,7 @@ async function executeRealOkxLiveEntry(params: {
         tdMode: 'isolated',
         side: slSide,
         ordType: 'conditional',
-        sz: conv.contractsSz,
+        sz: totalConv.ok ? totalConv.contractsSz : conv.contractsSz,
         reduceOnly: true,
         slTriggerPx: Number(params.slPrice).toFixed(prec),
         slOrdPx: '-1',
@@ -4801,7 +5319,7 @@ async function executeRealOkxLiveEntry(params: {
       action: 'RISK_GUARD',
       symbol: params.symbol,
       side: params.side,
-      price: parsedFill.avgPx || undefined,
+      price: blendedAvgPx || undefined,
       message: `ВНИМАНИЕ: Защитный Stop-Loss по ${params.symbol} не подтверждён на OKX после исполнения! Дальнейшее наращивание риска заблокировано.`,
       rttMs: systemState.pings.okx,
     });
@@ -4819,8 +5337,8 @@ async function executeRealOkxLiveEntry(params: {
     side: params.side,
     requestedQty: conv.actualBaseQty,
     filledQty: finalExecutedBaseQty,
-    averageFillPrice: parsedFill.avgPx || 0,
-    fee: parsedFill.feeUsdt,
+    averageFillPrice: blendedAvgPx,
+    fee: totalFeeUsdt,
     status: orderStatus,
     createdAt: createdTs,
     updatedAt: Date.now(),
@@ -4838,9 +5356,11 @@ async function executeRealOkxLiveEntry(params: {
     algoId,
     contractsSz: conv.contractsSz,
     executedBaseQty: finalExecutedBaseQty,
-    averageFillPrice: parsedFill.avgPx || undefined,
-    feeUsdt: parsedFill.feeUsdt,
+    averageFillPrice: blendedAvgPx || undefined,
+    feeUsdt: totalFeeUsdt,
     protectionVerified: protVerdict.protectionVerified,
+    filledAsMaker,
+    executionModeUsed: 'MARKET',
     retMsg: 'OK',
   };
 }
@@ -4964,6 +5484,8 @@ async function closeRealOkxLivePosition(params: {
 
 const latestOkxOrderbookMetaBySymbol: Record<string, OkxMarketSnapshotMeta> = {};
 const latestOkxKlinesMetaBySymbol: Record<string, { fetchedAt: number; sourceExchange: 'OKX' | 'BYBIT'; sourceKind: 'OKX_REST_WS' | 'BYBIT_FALLBACK' | 'SYNTHETIC_FALLBACK' }> = {};
+const prevOkxBookBySymbol: Record<string, OrderbookL2> = {};
+const lastOkxBookBySymbol: Record<string, OrderbookL2> = {};
 
 async function fetchRealOkxOrderbook(symbol: string): Promise<OrderbookL2 | null> {
   const sym = symbol.toUpperCase();
@@ -4999,12 +5521,17 @@ async function fetchRealOkxOrderbook(symbol: string): Promise<OrderbookL2 | null
           complete: true,
           nowTs: localTs,
         });
-        return {
+        const newBook: OrderbookL2 = {
           timestamp: exchangeTs,
           seqId,
           bids,
           asks,
         };
+        if (lastOkxBookBySymbol[sym] && lastOkxBookBySymbol[sym].seqId !== seqId) {
+          prevOkxBookBySymbol[sym] = lastOkxBookBySymbol[sym];
+        }
+        lastOkxBookBySymbol[sym] = newBook;
+        return newBook;
       }
     }
   } catch {
@@ -5594,6 +6121,38 @@ function buildFullSystemHealthPayload() {
     maxCrowdSharePct: systemState.maxCrowdSharePct || 78,
     crowdRatioSnapshot: getCrowdRatioSnapshotList(),
     goldTradingEnabled: systemState.goldTradingEnabled !== false,
+    quantRegime: systemState.quantRegime || {
+      state: 'CHOP_SIDEWAYS',
+      labelRu: 'Боковая пила (Chop)',
+      avgVpin: 0.35,
+    },
+    microstructureSummary: systemState.microstructureSummary || {
+      btcOiChangePct: 0,
+      btcTakerBuyRatio: 0.5,
+      btcQuadrant: 'NEUTRAL',
+      btcOfiNormalized: 0,
+      btcVampBiasBps: 0,
+      totalLiqUsd15m: 0,
+      updatedAt: Date.now(),
+    },
+    metaFilterStats: systemState.metaFilterStats || {
+      totalEvaluated: 0,
+      passedCount: 0,
+      rejectedCount: 0,
+    },
+    makerExecutionStats: systemState.makerExecutionStats || {
+      makerFillsCount: 0,
+      takerFallbacksCount: 0,
+      directMarketCount: 0,
+      estimatedFeeSavedUsdt: 0,
+    },
+    shadowLabSummary: {
+      openShadowPositionsCount: (systemState.shadowOpenPositions || []).length,
+      shadowTradesCount: (systemState.shadowTrades || []).length,
+      shadowNetPnlUsdt: Number(
+        (systemState.shadowTrades || []).reduce((acc, t) => acc + (Number(t.netPnlUsdt) || 0), 0).toFixed(2)
+      ),
+    },
     pings: systemState.pings,
     nodes: {
       nodeA: {
@@ -7341,6 +7900,317 @@ function computeLiveNewsContext(nowTs = Date.now()): {
   };
 }
 
+let shadowBotTurnCursor = 0;
+
+// Isolated Shadow Alpha Lab runner: evaluates & paper-trades Next-Gen SHADOW strategies
+// completely isolated from LIVE activePositions, capitalUsdt, correlation caps, and OKX orders.
+async function runShadowAlphaLabCycle(ctx: {
+  priceMap: Record<string, number>;
+  cycleBtcKlines: KlineBar[];
+  quantRegimeState: QuantMarketRegimeState;
+}): Promise<void> {
+  const { priceMap, cycleBtcKlines, quantRegimeState } = ctx;
+  if (!Array.isArray(systemState.shadowOpenPositions)) {
+    systemState.shadowOpenPositions = [];
+  }
+  if (!Array.isArray(systemState.shadowTrades)) {
+    systemState.shadowTrades = [];
+  }
+
+  const nowTs = Date.now();
+  let shadowChanged = false;
+
+  // 1. Mark-to-market & exit check for open Shadow positions
+  for (let i = systemState.shadowOpenPositions.length - 1; i >= 0; i--) {
+    const spos = systemState.shadowOpenPositions[i];
+    const livePrice = priceMap[spos.symbol];
+    if (!livePrice || livePrice <= 0) continue;
+
+    const inst = resolveInstrumentRules(spos.symbol, livePrice);
+    const priceDecimals = inst.tickSize < 0.01 ? 4 : inst.tickSize < 0.1 ? 2 : 1;
+    const trailUpdate = computeTrailingStopPrice({
+      side: spos.side,
+      entryPrice: spos.entryPrice,
+      currentPrice: livePrice,
+      currentSlPrice: spos.slPrice,
+      previousPeakPrice: spos.peakPrice || spos.entryPrice,
+      priceDecimals,
+      breakEvenActivationPct: 1.25,
+      activationPct: 1.95,
+      feeBufferPct: 0.25,
+      lockFraction: 0.48,
+    });
+    spos.peakPrice = trailUpdate.newPeakPrice;
+    if (trailUpdate.updated) {
+      spos.slPrice = trailUpdate.newSlPrice;
+    }
+
+    const slHit = spos.side === 'LONG' ? livePrice <= spos.slPrice : livePrice >= spos.slPrice;
+    const tpHit = spos.side === 'LONG' ? livePrice >= spos.tpPrice : livePrice <= spos.tpPrice;
+    const timeExpired = nowTs - (Number(spos.openedAt) || nowTs) >= 6 * 60 * 60_000;
+
+    if (slHit || tpHit || timeExpired) {
+      const dirSign = spos.side === 'LONG' ? 1 : -1;
+      const exitPrice = livePrice;
+      const feeRate = 0.00025; // Post-only maker blended exit assumption
+      const feeUsdt = Number(((spos.entryPrice + exitPrice) * spos.qty * feeRate).toFixed(4));
+      const fundingUsdt = Number((spos.entryPrice * spos.qty * 0.0001).toFixed(4));
+      const grossPnl = (exitPrice - spos.entryPrice) * dirSign * spos.qty;
+      const netPnlUsdt = Number((grossPnl - feeUsdt - fundingUsdt).toFixed(4));
+
+      const shadowTrade: ShadowTradeRecord = {
+        id: `sh-tr-${nowTs}-${Math.random().toString(36).slice(2, 6)}`,
+        candidateId: spos.botId,
+        baseStrategyId: spos.botId,
+        symbol: spos.symbol,
+        side: spos.side,
+        regime: spos.regime || quantRegimeState,
+        qty: spos.qty,
+        entryPrice: spos.entryPrice,
+        exitPrice,
+        feeUsdt,
+        fundingUsdt,
+        slippagePct: 0.02,
+        simulatedLatencyMs: 65,
+        netPnlUsdt,
+        isOutOfSample: true,
+        openedAt: spos.openedAt || nowTs,
+        closedAt: nowTs,
+      };
+      systemState.shadowTrades.unshift(shadowTrade);
+      if (systemState.shadowTrades.length > 300) {
+        systemState.shadowTrades = systemState.shadowTrades.slice(0, 300);
+      }
+
+      const shadowAgent = systemState.agents.find((a) => a.agentId === spos.botId);
+      if (shadowAgent && shadowAgent.mode === 'SHADOW') {
+        const agentShadowTrades = systemState.shadowTrades.filter((t) => t.baseStrategyId === shadowAgent.agentId);
+        const grossWin = agentShadowTrades.filter((t) => t.netPnlUsdt > 0).reduce((s, t) => s + t.netPnlUsdt, 0);
+        const grossLoss = Math.abs(
+          agentShadowTrades.filter((t) => t.netPnlUsdt < 0).reduce((s, t) => s + t.netPnlUsdt, 0)
+        );
+        shadowAgent.tradesCount = agentShadowTrades.length;
+        shadowAgent.virtualBalance = Number(((shadowAgent.virtualBalance || 10) + netPnlUsdt).toFixed(2));
+        shadowAgent.profitFactor = Number(
+          (grossLoss > 0 ? grossWin / grossLoss : grossWin > 0 ? 2.5 : 1.5).toFixed(2)
+        );
+        if (netPnlUsdt < 0) {
+          const lossPct = Math.abs(netPnlUsdt / Math.max(5, shadowAgent.virtualBalance || 10)) * 100;
+          shadowAgent.maxDrawdownPct = Number(Math.max(shadowAgent.maxDrawdownPct || 0, lossPct).toFixed(2));
+        }
+      }
+
+      addBotLog({
+        botId: spos.botId,
+        botName: spos.botName || spos.botId,
+        action: tpHit ? 'TP_HIT' : slHit ? 'SL_HIT' : 'MANUAL_CLOSE',
+        symbol: spos.symbol,
+        side: spos.side,
+        price: exitPrice,
+        message: `[SHADOW-LAB] Закрытие ${spos.side} ${spos.symbol} (${tpHit ? 'TP' : slHit ? 'SL' : 'TIME'}): ${netPnlUsdt >= 0 ? '+' : ''}$${netPnlUsdt.toFixed(3)} USDT.`,
+        rttMs: systemState.pings.okx,
+      });
+
+      systemState.shadowOpenPositions.splice(i, 1);
+      shadowChanged = true;
+    }
+  }
+
+  // 2. Evaluate enabled SHADOW-mode strategies (max 4 concurrent shadow positions total)
+  const shadowBots = systemState.agents.filter(
+    (a) =>
+      a.isEnabled !== false &&
+      a.mode === 'SHADOW' &&
+      systemState.shadowOpenPositions!.filter((p) => p.botId === a.agentId).length < (a.maxConcurrentPositions || 1)
+  );
+
+  if (shadowBots.length > 0 && systemState.shadowOpenPositions.length < 4) {
+    const actingShadow = shadowBots[shadowBotTurnCursor % shadowBots.length];
+    shadowBotTurnCursor = (shadowBotTurnCursor + 1) % shadowBots.length;
+
+    const goldAllowed = systemState.goldTradingEnabled !== false;
+    const pool = (Array.isArray(actingShadow.allowedSymbols) && actingShadow.allowedSymbols.length > 0
+      ? actingShadow.allowedSymbols
+      : ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'SUIUSDT', 'NEARUSDT']
+    ).filter(
+      (s: string) =>
+        isEligibleDynamicCryptoSymbol(s, goldAllowed) &&
+        !systemState.shadowOpenPositions!.some((p) => p.botId === actingShadow.agentId && p.symbol === s)
+    );
+
+    if (pool.length > 0) {
+      const targetSym = pool[Math.floor((nowTs / 5000) % pool.length)];
+      const [sBook, sKlines] = await Promise.all([
+        fetchRealBybitOrderbook(targetSym),
+        fetchRealBybitKlines(targetSym, '15', 40),
+      ]);
+
+      if (sBook.bids.length > 0 && sBook.asks.length > 0 && sKlines.length >= 15) {
+        const sBestBid = sBook.bids[0].price;
+        const sBestAsk = sBook.asks[0].price;
+        const sOfi = computeDynamicOfiAndVamp({ prevBook: prevOkxBookBySymbol[targetSym], currBook: sBook });
+        const [sOi, sTaker, sLiq] = await Promise.all([
+          fetchRealOkxOpenInterest(targetSym),
+          fetchRealOkxTakerFlowCvd(targetSym),
+          fetchRealOkxLiquidationOrders(targetSym),
+        ]);
+        const sVpin = computeVpinToxicity({ klines: sKlines, takerBuyRatio: sTaker.takerBuyRatio });
+        const sFeatures = extractMarketFeatures({
+          bids: sBook.bids,
+          asks: sBook.asks,
+          klines: sKlines,
+          sentimentScore: 0,
+        });
+        const lastBar = sKlines[sKlines.length - 1];
+        const barChangePct = lastBar.open > 0 ? ((sBestBid - lastBar.open) / lastBar.open) * 100 : 0;
+
+        let candidateSide: 'LONG' | 'SHORT' | 'SKIP' = 'SKIP';
+        let signalReason = '';
+        let signalScore = 0;
+
+        if (actingShadow.agentId === 'strat-liq-cascade-hunter') {
+          const liqSig = evaluateLiquidationCascadeSignal({
+            liqLongUsd15m: sLiq.liqLongUsd15m,
+            liqShortUsd15m: sLiq.liqShortUsd15m,
+            recentPeakLiqUsd: sLiq.recentPeakLiqUsd,
+            priceChange15mPct: barChangePct,
+            ofiNormalized: sOfi.ofiNormalized,
+            takerBuyRatio: sTaker.takerBuyRatio,
+            minCascadeUsd: 75_000,
+          });
+          candidateSide = liqSig.action;
+          signalReason = liqSig.reason;
+          signalScore = liqSig.confidence * 0.4;
+        } else if (actingShadow.agentId === 'strat-btc-beta-rotation') {
+          const betaRel = computeBetaRelativeStrength({
+            symbolBars: sKlines,
+            btcBars: cycleBtcKlines,
+          });
+          if (betaRel.signal === 'OUTPERFORMER_LONG' && sOfi.ofiNormalized >= 0.05) {
+            candidateSide = 'LONG';
+            signalScore = Math.min(0.6, Math.abs(betaRel.zScore) * 0.25);
+            signalReason = `Beta-Pairs LONG: альфа к BTC +${betaRel.residualAlphaBps.toFixed(0)} bps (β=${betaRel.beta}, z=${betaRel.zScore}).`;
+          } else if (betaRel.signal === 'LAGGARD_SHORT' && sOfi.ofiNormalized <= -0.05) {
+            candidateSide = 'SHORT';
+            signalScore = -Math.min(0.6, Math.abs(betaRel.zScore) * 0.25);
+            signalReason = `Beta-Pairs SHORT: слабость к BTC ${betaRel.residualAlphaBps.toFixed(0)} bps (β=${betaRel.beta}, z=${betaRel.zScore}).`;
+          }
+        } else {
+          // OI-CVD & fallback Next-Gen brain evaluation
+          const brainEval = evaluateBotSignal(
+            actingShadow.brain || createDefaultBotBrain(actingShadow.engineType, actingShadow.agentId),
+            sFeatures,
+            {
+              marketRegime: systemState.currentMarketRegime,
+              primaryEvent: systemState.currentAiConductorDecision?.primaryEvent,
+              strategyId: actingShadow.agentId,
+            }
+          );
+          if (brainEval.action !== 'SKIP') {
+            const oiCheck = evaluateOiCvdRegime({
+              side: brainEval.action,
+              priceChangePct: barChangePct,
+              oiChangePct: sOi.oiChangePct,
+              cvdDeltaPct: sTaker.cvdDeltaPct,
+              takerBuyRatio: sTaker.takerBuyRatio,
+            });
+            if (oiCheck.allowed && (oiCheck.cvdDivergence !== 'NONE' || oiCheck.scoreBoost >= 0.04)) {
+              candidateSide = brainEval.action;
+              signalScore = brainEval.compositeScore;
+              signalReason = `OI-CVD ${candidateSide}: квадрант ${oiCheck.quadrant}, дивергенция ${oiCheck.cvdDivergence}, OFI ${sOfi.ofiNormalized.toFixed(2)}.`;
+            }
+          }
+        }
+
+        if (candidateSide !== 'SKIP') {
+          const oiVerdict = evaluateOiCvdRegime({
+            side: candidateSide,
+            priceChangePct: barChangePct,
+            oiChangePct: sOi.oiChangePct,
+            cvdDeltaPct: sTaker.cvdDeltaPct,
+            takerBuyRatio: sTaker.takerBuyRatio,
+          });
+          const metaVerdict = evaluateMetaLabelQualityGate({
+            side: candidateSide,
+            compositeScore: signalScore || (candidateSide === 'LONG' ? 0.28 : -0.28),
+            confidenceThreshold: actingShadow.brain?.confidenceThreshold || 0.2,
+            spreadBps: sFeatures.spreadBps,
+            targetTpPct: actingShadow.targetTpPct || 2.8,
+            atrPct: sFeatures.atrPct,
+            oiQuadrant: oiVerdict.quadrant,
+            cvdDivergence: oiVerdict.cvdDivergence,
+            vpin: sVpin.vpin,
+            ofiNormalized: sOfi.ofiNormalized,
+            quantRegime: quantRegimeState,
+            strategyFamily: actingShadow.strategyFamily,
+          });
+
+          if (oiVerdict.allowed && metaVerdict.passed) {
+            const inst = resolveInstrumentRules(targetSym, sBestBid);
+            const priceDecimals = inst.tickSize < 0.01 ? 4 : inst.tickSize < 0.1 ? 2 : 1;
+            const qtyDecimals = Math.max(0, -Math.floor(Math.log10(inst.qtyStep) + 1e-9));
+            const makerPlan = buildPostOnlyMakerPlan({
+              side: candidateSide,
+              bestBid: sBestBid,
+              bestAsk: sBestAsk,
+              tickSize: inst.tickSize,
+              spreadBps: sFeatures.spreadBps,
+            });
+            const entryPrice = makerPlan.limitPrice > 0 ? makerPlan.limitPrice : sBestBid;
+            const gridRisk = computeEffectiveGridRiskStopPct(sFeatures.atrPct, false);
+            const slDist = entryPrice * (gridRisk.effectiveWorstCaseStopPct / 100);
+            const tpPct = actingShadow.targetTpPct || 2.8;
+            const slPrice = Number((candidateSide === 'LONG' ? entryPrice - slDist : entryPrice + slDist).toFixed(priceDecimals));
+            const tpPrice = Number(
+              (candidateSide === 'LONG' ? entryPrice * (1 + tpPct / 100) : entryPrice * (1 - tpPct / 100)).toFixed(priceDecimals)
+            );
+            const virtualCap = Math.max(5, actingShadow.virtualBalance || 10);
+            const riskAmt = virtualCap * ((actingShadow.riskPerTradePct || 0.75) / 100);
+            const rawQty = slDist > 0 ? riskAmt / slDist : inst.minQty;
+            const steppedQty = Math.max(
+              inst.minQty,
+              Number((Math.floor(rawQty / inst.qtyStep) * inst.qtyStep).toFixed(qtyDecimals))
+            );
+
+            systemState.shadowOpenPositions.unshift({
+              id: `sh-pos-${nowTs}-${Math.random().toString(36).slice(2, 5)}`,
+              botId: actingShadow.agentId,
+              botName: actingShadow.name,
+              symbol: targetSym,
+              side: candidateSide,
+              qty: steppedQty,
+              entryPrice,
+              peakPrice: entryPrice,
+              slPrice,
+              tpPrice,
+              regime: quantRegimeState,
+              metaProbability: metaVerdict.metaProbability,
+              executionMode: makerPlan.executionMode,
+              openedAt: nowTs,
+            });
+
+            addBotLog({
+              botId: actingShadow.agentId,
+              botName: actingShadow.name,
+              action: 'ORDER_OPEN',
+              symbol: targetSym,
+              side: candidateSide,
+              price: entryPrice,
+              message: `[SHADOW-LAB · ${makerPlan.executionMode}] Вход ${candidateSide} ${targetSym} по $${entryPrice.toFixed(priceDecimals)} (p=${(metaVerdict.metaProbability * 100).toFixed(0)}%, ${signalReason})`,
+              rttMs: systemState.pings.okx,
+            });
+            shadowChanged = true;
+          }
+        }
+      }
+    }
+  }
+
+  if (shadowChanged) {
+    savePersistedState();
+  }
+}
+
 // Autonomous Bot Trading Engine for Mode 1 (Shadow Forward-Testing)
 async function runBotEngineCycle() {
   if (!systemState.botTradingEnabled || systemState.isKillSwitchActive) {
@@ -7476,6 +8346,49 @@ async function runBotEngineCycle() {
           };
     const btcEmaTrendBps = cycleBtcFeatures.emaTrendBps;
     const btcVwapDevPct = cycleBtcFeatures.vwapDeviationPct;
+
+    // 1b. Update BTC Derivatives Microstructure & 3-State Quant Regime (cached 45s)
+    const [cycleBtcOi, cycleBtcTaker, cycleBtcLiq] = await Promise.all([
+      fetchRealOkxOpenInterest('BTCUSDT'),
+      fetchRealOkxTakerFlowCvd('BTCUSDT'),
+      fetchRealOkxLiquidationOrders('BTCUSDT'),
+    ]);
+    const cycleBtcOfi = computeDynamicOfiAndVamp({
+      prevBook: prevOkxBookBySymbol['BTCUSDT'],
+      currBook: cycleBtcBook,
+    });
+    const cycleBtcVpin = computeVpinToxicity({
+      klines: cycleBtcKlines,
+      takerBuyRatio: cycleBtcTaker.takerBuyRatio,
+    });
+    const cycleBtcOiRegime = evaluateOiCvdRegime({
+      side: btcEmaTrendBps >= 0 ? 'LONG' : 'SHORT',
+      priceChangePct: btcLiveImpulse.currentCandlePct,
+      oiChangePct: cycleBtcOi.oiChangePct,
+      cvdDeltaPct: cycleBtcTaker.cvdDeltaPct,
+      takerBuyRatio: cycleBtcTaker.takerBuyRatio,
+    });
+    const cycleQuantRegime = classifyQuantMarketRegime({
+      avgAtrPct: cachedMarketTrendAudit?.avgAtrPct || cycleBtcFeatures.atrPct || 2.2,
+      btcEmaTrendBps,
+      avgSpreadBps: cycleBtcFeatures.spreadBps || 2.0,
+      vpin: cycleBtcVpin.vpin,
+      marketBreadthPct: cachedMarketTrendAudit?.marketBreadthPct ?? 50,
+    });
+    systemState.quantRegime = {
+      state: cycleQuantRegime.regime,
+      labelRu: cycleQuantRegime.labelRu,
+      avgVpin: cycleBtcVpin.vpin,
+    };
+    systemState.microstructureSummary = {
+      btcOiChangePct: cycleBtcOi.oiChangePct,
+      btcTakerBuyRatio: cycleBtcTaker.takerBuyRatio,
+      btcQuadrant: cycleBtcOiRegime.quadrant,
+      btcOfiNormalized: cycleBtcOfi.ofiNormalized,
+      btcVampBiasBps: cycleBtcOfi.vampBiasBps,
+      totalLiqUsd15m: cycleBtcLiq.liqLongUsd15m + cycleBtcLiq.liqShortUsd15m,
+      updatedAt: Date.now(),
+    };
 
     // 2. Mark-to-Market Evaluation & Institutional Multi-Stage SL/TP/Trailing Triggers on open positions (DCA=OFF)
     for (let i = systemState.activePositions.length - 1; i >= 0; i--) {
@@ -8017,7 +8930,8 @@ async function runBotEngineCycle() {
       const activeBots = systemState.agents.filter(
         (a) =>
           a.isEnabled !== false &&
-          (a.mode === 'SHADOW' || a.mode === 'LIVE' || a.mode === 'QUARANTINE') &&
+          a.mode !== 'SHADOW' &&
+          (a.mode === 'LIVE' || a.mode === 'QUARANTINE') &&
           systemState.activePositions.filter((p) => p.botId === a.agentId).length < (effectiveCap <= 50 ? 1 : a.maxConcurrentPositions || 2)
       );
 
@@ -8560,7 +9474,105 @@ async function runBotEngineCycle() {
             }
           }
 
+          // Stage 5: OKX Derivatives Microstructure (Dynamic OFI + VAMP + VPIN + OI x CVD) & Meta-Labeling Quality Gate
+          const candOfi = computeDynamicOfiAndVamp({
+            prevBook: prevOkxBookBySymbol[cand.symbol],
+            currBook: cand.book,
+          });
+          const [candOi, candTaker] = await Promise.all([
+            fetchRealOkxOpenInterest(cand.symbol),
+            fetchRealOkxTakerFlowCvd(cand.symbol),
+          ]);
+          const candVpin = computeVpinToxicity({
+            klines: cand.klines,
+            takerBuyRatio: candTaker.takerBuyRatio,
+          });
+          const lastCandBar = cand.klines[cand.klines.length - 1];
+          const cand15mChangePct =
+            lastCandBar && lastCandBar.open > 0 ? ((cand.bestBid - lastCandBar.open) / lastCandBar.open) * 100 : 0;
+          const hasDirectCandSignal =
+            (cand.evalResult.action === 'LONG' && cand.features.sentimentSignal >= 0.4) ||
+            (cand.evalResult.action === 'SHORT' && cand.features.sentimentSignal <= -0.4);
+
+          const oiCvdVerdict = evaluateOiCvdRegime({
+            side: cand.evalResult.action,
+            priceChangePct: cand15mChangePct,
+            oiChangePct: candOi.oiChangePct,
+            cvdDeltaPct: candTaker.cvdDeltaPct,
+            takerBuyRatio: candTaker.takerBuyRatio,
+            hasDirectChannelSignal: hasDirectCandSignal,
+          });
+          if (!oiCvdVerdict.allowed) {
+            addBotLog({
+              botId: actingBot.agentId,
+              botName: actingBot.name,
+              action: 'RISK_GUARD',
+              symbol: cand.symbol,
+              side: cand.evalResult.action,
+              price: cand.bestBid,
+              message: oiCvdVerdict.reason || `OI+CVD Guard отклонил ${cand.evalResult.action} ${cand.symbol}`,
+              rttMs: systemState.activeExchange === 'OKX' ? systemState.pings.okx : systemState.pings.bybit,
+            });
+            continue;
+          }
+
+          const recentSideTrades = (systemState.closedTrades || [])
+            .filter((t) => t.side === cand.evalResult.action)
+            .slice(0, 25);
+          const recentSideWinRatePct =
+            recentSideTrades.length >= 6
+              ? (recentSideTrades.filter((t) => Number(t.netPnlUsdt) > 0).length / recentSideTrades.length) * 100
+              : null;
+
+          const metaVerdict = evaluateMetaLabelQualityGate({
+            side: cand.evalResult.action,
+            compositeScore: cand.evalResult.compositeScore,
+            confidenceThreshold: actingBot.brain?.confidenceThreshold || 0.2,
+            spreadBps: cand.features.spreadBps,
+            targetTpPct: actingBot.targetTpPct || 2.75,
+            atrPct: cand.features.atrPct,
+            mtfAlignmentScore: candMtf?.alignmentScore || 0,
+            oiQuadrant: oiCvdVerdict.quadrant,
+            cvdDivergence: oiCvdVerdict.cvdDivergence,
+            vpin: candVpin.vpin,
+            ofiNormalized: candOfi.ofiNormalized,
+            quantRegime: systemState.quantRegime?.state || 'QUIET_TREND',
+            strategyFamily: actingBot.strategyFamily,
+            hasDirectChannelSignal: hasDirectCandSignal,
+            recentSideWinRatePct,
+          });
+
+          if (!systemState.metaFilterStats) {
+            systemState.metaFilterStats = { totalEvaluated: 0, passedCount: 0, rejectedCount: 0 };
+          }
+          systemState.metaFilterStats.totalEvaluated += 1;
+          systemState.metaFilterStats.lastMetaProbability = metaVerdict.metaProbability;
+          if (!metaVerdict.passed) {
+            systemState.metaFilterStats.rejectedCount += 1;
+            systemState.metaFilterStats.lastRejectReason =
+              `${cand.evalResult.action} ${cand.symbol}: ${metaVerdict.reason || 'Meta-Filter reject'}`.slice(0, 180);
+            addBotLog({
+              botId: actingBot.agentId,
+              botName: actingBot.name,
+              action: 'RISK_GUARD',
+              symbol: cand.symbol,
+              side: cand.evalResult.action,
+              price: cand.bestBid,
+              message: metaVerdict.reason || `Meta-Filter отклонил ${cand.evalResult.action} ${cand.symbol}`,
+              rttMs: systemState.activeExchange === 'OKX' ? systemState.pings.okx : systemState.pings.bybit,
+            });
+            continue;
+          }
+          systemState.metaFilterStats.passedCount += 1;
+
           (cand as any).mtfContext = candMtf || undefined;
+          (cand as any).microMeta = {
+            ofiNormalized: candOfi.ofiNormalized,
+            vampBiasBps: candOfi.vampBiasBps,
+            vpin: candVpin.vpin,
+            oiQuadrant: oiCvdVerdict.quadrant,
+            metaProbability: metaVerdict.metaProbability,
+          };
           chosenCandidate = cand;
           break;
         }
@@ -8904,10 +9916,23 @@ async function runBotEngineCycle() {
 
         let exchangeOrderId: string | undefined;
         let exchangeAlgoId: string | undefined;
+        let actualEntryFeeRate = takerFeeRate;
+        let executionModeLabel: 'POST_ONLY_MAKER' | 'MARKET' = 'MARKET';
 
         if (systemState.mode === 'LIVE') {
           if (activeEx === 'OKX') {
             const preOrderSlPrice = finalGridPlan.catastrophicSlPrice;
+            const makerPlan = buildPostOnlyMakerPlan({
+              side,
+              bestBid,
+              bestAsk,
+              tickSize: inst.tickSize,
+              spreadBps: features.spreadBps,
+              isUrgentImpulse:
+                Math.abs(evalResult.compositeScore) >= 0.42 ||
+                Math.abs(btcLiveImpulse.currentCandlePct) >= 0.35,
+              maxWaitMs: 3200,
+            });
             const liveRes = await executeRealOkxLiveEntry({
               symbol: targetSymbol,
               side,
@@ -8918,7 +9943,15 @@ async function runBotEngineCycle() {
               priceDecimals,
               strategyId: actingBot.agentId,
               virtualPortfolioId: actingBot.agentId,
+              executionMode: makerPlan.executionMode,
+              limitPrice: makerPlan.limitPrice,
+              maxWaitMs: makerPlan.maxWaitMs,
+              expectedFeeSavingsBps: makerPlan.expectedFeeSavingsBps,
             });
+            if (liveRes.ok && liveRes.filledAsMaker) {
+              actualEntryFeeRate = 0.0002;
+              executionModeLabel = 'POST_ONLY_MAKER';
+            }
             if (!liveRes.ok) {
               const errMsg = String(liveRes.retMsg || '');
               const lowerErr = errMsg.toLowerCase();
@@ -9066,7 +10099,7 @@ async function runBotEngineCycle() {
           exchangeOrderId: exchangeOrderId ?? null,
         });
         const entryMarginUsdt = Number(((newPos.entryVwap * newPos.qty) / newPos.leverage).toFixed(4));
-        const entryFeeUsdt = Number((newPos.entryVwap * newPos.qty * takerFeeRate).toFixed(4));
+        const entryFeeUsdt = Number((newPos.entryVwap * newPos.qty * actualEntryFeeRate).toFixed(4));
         const botFill: ExchangeFillRecord = {
           id: `fill-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           timestamp: Date.now(),
@@ -9148,7 +10181,7 @@ async function runBotEngineCycle() {
           symbol: targetSymbol,
           side,
           price: newPos.entryVwap,
-          message: `Вход [${envPrefix} · DCA OFF · ${newPos.leverage}x]: ${side} ${targetSymbol} (${newPos.qty}) по $${newPos.entryVwap.toFixed(priceDecimals)}. Стоп: $${finalGridPlan.catastrophicSlPrice.toFixed(priceDecimals)}. TP: $${finalGridPlan.initialTpPrice.toFixed(priceDecimals)} (+${finalGridPlan.tpTargetPct}%).`,
+          message: `Вход [${envPrefix} · ${executionModeLabel === 'POST_ONLY_MAKER' ? 'Post-Only Maker' : 'Market'} · DCA OFF · ${newPos.leverage}x]: ${side} ${targetSymbol} (${newPos.qty}) по $${newPos.entryVwap.toFixed(priceDecimals)}. Стоп: $${finalGridPlan.catastrophicSlPrice.toFixed(priceDecimals)}. TP: $${finalGridPlan.initialTpPrice.toFixed(priceDecimals)} (+${finalGridPlan.tpTargetPct}%).`,
           rttMs: activeEx === 'OKX' ? systemState.pings.okx : systemState.pings.bybit,
         });
 
@@ -9156,7 +10189,7 @@ async function runBotEngineCycle() {
           category: 'TRADE_OPEN',
           severity: 'INFO',
           title: `🟢 ${envPrefix}: ${targetSymbol} ${side} ${newPos.leverage}x`,
-          message: `${actingBot.name}: Вход $${newPos.entryVwap.toFixed(priceDecimals)} (${newPos.qty}), DCA=OFF, SL $${finalGridPlan.catastrophicSlPrice.toFixed(priceDecimals)}, TP $${finalGridPlan.initialTpPrice.toFixed(priceDecimals)} (+${finalGridPlan.tpTargetPct}%)`,
+          message: `${actingBot.name}: Вход $${newPos.entryVwap.toFixed(priceDecimals)} (${newPos.qty}), ${executionModeLabel === 'POST_ONLY_MAKER' ? 'Maker' : 'Market'}, DCA=OFF, SL $${finalGridPlan.catastrophicSlPrice.toFixed(priceDecimals)}, TP $${finalGridPlan.initialTpPrice.toFixed(priceDecimals)} (+${finalGridPlan.tpTargetPct}%)`,
           symbol: targetSymbol,
           botName: actingBot.name,
           isUrgent: systemState.mode === 'LIVE',
@@ -9165,6 +10198,13 @@ async function runBotEngineCycle() {
         savePersistedState();
       }
     }
+
+    // Run isolated Next-Gen SHADOW Alpha Lab (3 Next-Gen strategies on live data, zero LIVE balance/OKX impact)
+    await runShadowAlphaLabCycle({
+      priceMap,
+      cycleBtcKlines,
+      quantRegimeState: systemState.quantRegime?.state || 'QUIET_TREND',
+    }).catch(() => {});
 
     // Measure real exchange network RTT latency (Bybit / OKX / MEXC)
     await measureRealExchangePings(false);
@@ -9663,11 +10703,20 @@ async function computeLiveMarketSnapshotForAi(
     newsBiasScore: liveNewsCtx.marketNewsScore,
     criticalRiskSymbols: liveNewsCtx.criticalRiskSymbols,
     recentNewsSummary: liveNewsCtx.summaryItems,
+    microstructureContext: {
+      quantRegime: systemState.quantRegime?.state || 'QUIET_TREND',
+      avgVpin: systemState.quantRegime?.avgVpin ?? 0.35,
+      btcOiChangePct: systemState.microstructureSummary?.btcOiChangePct ?? 0,
+      btcTakerBuyRatio: systemState.microstructureSummary?.btcTakerBuyRatio ?? 0.5,
+      totalLiqUsd15m: systemState.microstructureSummary?.totalLiqUsd15m ?? 0,
+    },
   };
 }
 
 function computeStrategyPerformanceInputs(): StrategyPerformanceInput[] {
-  return systemState.agents.map((agent) => {
+  return systemState.agents
+    .filter((agent) => agent.mode !== 'SHADOW')
+    .map((agent) => {
     const agentTrades = systemState.closedTrades.filter((t) => t.botId === agent.agentId);
     const tradesCount = agentTrades.length;
     const wins = agentTrades.filter((t) => (Number(t.netPnlUsdt) || 0) >= 0);
@@ -9867,8 +10916,9 @@ export async function runAiConductorCycle(options?: {
         actionTaken: 'FALLBACK_CONSERVATIVE_RULE',
       });
     }
+    const liveManageableAgents = systemState.agents.filter((a) => a.mode !== 'SHADOW');
     const applied = contractValidation.valid
-      ? applyConductorDecisionToAgents(systemState.agents, decision)
+      ? applyConductorDecisionToAgents(liveManageableAgents, decision)
       : { mutatedIds: [] as string[] };
     systemState.lastAiConductorRunAt = decision.timestamp;
     systemState.currentAiConductorDecision = decision;
@@ -10053,6 +11103,7 @@ app.post('/api/bots/config', (req: Request, res: Response) => {
   const {
     agentId,
     isEnabled,
+    mode,
     riskPerTradePct,
     leverage,
     allowedSymbols,
@@ -10077,6 +11128,9 @@ app.post('/api/bots/config', (req: Request, res: Response) => {
 
   if (typeof isEnabled === 'boolean') {
     bot.isEnabled = isEnabled;
+  }
+  if (mode === 'LIVE' || mode === 'SHADOW' || mode === 'QUARANTINE') {
+    bot.mode = mode;
   }
   if (typeof dynamicScreenerScan === 'boolean') {
     bot.dynamicScreenerScan = dynamicScreenerScan;
@@ -10654,6 +11708,18 @@ function executeSystemFactoryReset(initialBalanceUsdt = 10.0): {
   systemState.drawdownThrottleLevel = 'NORMAL';
   systemState.btcSqueezeShortPauseUntilTs = 0;
   systemState.btcDumpLongPauseUntilTs = 0;
+  systemState.shadowOpenPositions = [];
+  systemState.metaFilterStats = {
+    totalEvaluated: 0,
+    passedCount: 0,
+    rejectedCount: 0,
+  };
+  systemState.makerExecutionStats = {
+    makerFillsCount: 0,
+    takerFallbacksCount: 0,
+    directMarketCount: 0,
+    estimatedFeeSavedUsdt: 0,
+  };
   systemState.botTradingEnabled = true;
   for (const k of Object.keys(symbolCooldowns)) {
     delete symbolCooldowns[k];
@@ -12330,13 +13396,24 @@ app.post('/api/portfolios/allocations', (req: Request, res: Response) => {
 
 // Stage 5: Shadow Learning & Candidate Evaluation API (Zero auto-mutation of production bots)
 app.get('/api/shadow/learning', (_req: Request, res: Response) => {
+  const shadowTrades = systemState.shadowTrades || [];
+  const shadowOpenPositions = systemState.shadowOpenPositions || [];
+  const shadowNetPnlUsdt = Number(
+    shadowTrades.reduce((acc, t) => acc + (Number(t.netPnlUsdt) || 0), 0).toFixed(4)
+  );
   res.json({
     ok: true,
     autoMutationAllowed: false,
     pythonContourMode: 'SHADOW_ONLY',
     candidates: systemState.shadowCandidates || [],
-    trades: (systemState.shadowTrades || []).slice(0, 80),
+    trades: shadowTrades.slice(0, 80),
     evaluations: systemState.shadowEvaluations || [],
+    shadowOpenPositions,
+    shadowLabSummary: {
+      openShadowPositionsCount: shadowOpenPositions.length,
+      shadowTradesCount: shadowTrades.length,
+      shadowNetPnlUsdt,
+    },
   });
 });
 

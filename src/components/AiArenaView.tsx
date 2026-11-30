@@ -263,6 +263,12 @@ export const AiArenaView: React.FC = () => {
   const [shadowCandidates, setShadowCandidates] = useState<any[]>([]);
   const [shadowTrades, setShadowTrades] = useState<any[]>([]);
   const [shadowEvaluations, setShadowEvaluations] = useState<any[]>([]);
+  const [shadowOpenPositions, setShadowOpenPositions] = useState<any[]>([]);
+  const [shadowLabSummary, setShadowLabSummary] = useState<{
+    openShadowPositionsCount: number;
+    shadowTradesCount: number;
+    shadowNetPnlUsdt: number;
+  }>({ openShadowPositionsCount: 0, shadowTradesCount: 0, shadowNetPnlUsdt: 0 });
   const [evaluatingShadow, setEvaluatingShadow] = useState<boolean>(false);
   const [creatingShadowCand, setCreatingShadowCand] = useState<boolean>(false);
   const [newShadowBaseId, setNewShadowBaseId] = useState<string>('agent-onnx-ppo-v2');
@@ -279,6 +285,12 @@ export const AiArenaView: React.FC = () => {
         setShadowCandidates(data.candidates || []);
         setShadowTrades(data.trades || []);
         setShadowEvaluations(data.evaluations || []);
+        if (Array.isArray(data.shadowOpenPositions)) {
+          setShadowOpenPositions(data.shadowOpenPositions);
+        }
+        if (data.shadowLabSummary) {
+          setShadowLabSummary(data.shadowLabSummary);
+        }
       }
     } catch {
       // ignore fetch error
@@ -287,6 +299,8 @@ export const AiArenaView: React.FC = () => {
 
   useEffect(() => {
     fetchShadowLearning();
+    const shTimer = setInterval(fetchShadowLearning, 10000);
+    return () => clearInterval(shTimer);
   }, []);
 
   const handleRunShadowEvaluation = async () => {
@@ -840,6 +854,38 @@ export const AiArenaView: React.FC = () => {
     }
   };
 
+  const handleToggleAgentMode = async (agent: AgentItem) => {
+    const nextMode = agent.mode === 'SHADOW' ? 'LIVE' : 'SHADOW';
+    setSavingBotId(agent.agentId);
+    try {
+      const res = await fetch('/api/bots/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          agentId: agent.agentId,
+          mode: nextMode,
+        }),
+      });
+      if (res.ok) {
+        setPromotionStatus({
+          type: 'success',
+          text:
+            nextMode === 'LIVE'
+              ? `Стратегия «${agent.name}» переведена из обкатки SHADOW в боевой режим LIVE.`
+              : `Стратегия «${agent.name}» переведена в изолированный режим SHADOW-ОБКАТКА.`,
+        });
+        await fetchAgentsAndBots();
+      }
+    } catch (err: any) {
+      setPromotionStatus({
+        type: 'error',
+        text: `Ошибка переключения режима стратегии: ${err.message}`,
+      });
+    } finally {
+      setSavingBotId(null);
+    }
+  };
+
   const handleSaveBotConfig = async (agentId: string, botName: string) => {
     const draft = draftConfigs[agentId];
     if (!draft) return;
@@ -1104,7 +1150,7 @@ export const AiArenaView: React.FC = () => {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <h3 className="text-sm font-bold text-white">
-                ИИ-Дирижёр стратегий (Ollama Cloud · 14 стратегий)
+                ИИ-Дирижёр стратегий (Ollama Cloud · {agents.length || 17} стратегий)
               </h3>
               <span className="text-[11px] font-mono text-slate-400">
                 · цикл каждые {conductorStatus?.intervalMinutes ?? 20} мин и при смене события
@@ -2040,14 +2086,14 @@ export const AiArenaView: React.FC = () => {
         externalComparePair={comparePair}
       />
 
-      {/* 14-Strategy Portfolio Filter Bar */}
+      {/* Portfolio Matrix Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
         <div>
           <h3 className="text-sm font-bold text-white">
-            Матрица 14 торговых стратегий
+            Матрица {agents.length || 17} торговых стратегий
           </h3>
           <p className="text-xs text-slate-400">
-            Активные стратегии торгуют в текущей событийной связке; остальные находятся в резерве до смены фазы рынка.
+            Активные LIVE-стратегии торгуют в текущей событийной связке; стратегии в SHADOW-обкатке проверяются изолированно на реальных данных OKX.
           </p>
         </div>
 
@@ -2093,6 +2139,7 @@ export const AiArenaView: React.FC = () => {
         {filteredAgents.map((agent) => {
           const isInCombo = activeComboSet.has(agent.agentId);
           const isLive = agent.mode === 'LIVE';
+          const isShadowMode = agent.mode === 'SHADOW';
           const isQuarantined = agent.mode === 'QUARANTINE';
           const isBotEnabled = agent.isEnabled !== false;
           const isEditing = editingBotId === agent.agentId;
@@ -2194,7 +2241,14 @@ export const AiArenaView: React.FC = () => {
                       <Cpu className="w-4 h-4" />
                     </div>
                     <div>
-                      <h3 className="font-bold text-sm text-white">{agent.name}</h3>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="font-bold text-sm text-white">{agent.name}</h3>
+                        {isShadowMode && (
+                          <span className="px-1.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-500/50 text-cyan-300 text-[10px] font-mono font-bold whitespace-nowrap">
+                            SHADOW-ОБКАТКА
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] font-mono text-slate-400">
                         {agent.strategyFamily || agent.engineType} ·{' '}
                         {agent.directionBias === 'LONG_ONLY'
@@ -2203,7 +2257,7 @@ export const AiArenaView: React.FC = () => {
                           ? 'Только SHORT'
                           : 'LONG / SHORT'}{' '}
                         · TP {(agent.targetTpPct ?? 2.0).toFixed(1)}% · Мутаций: {agent.mutationCount || 0}
-                        {isInCombo ? ' · В связке' : ''}
+                        {isInCombo && !isShadowMode ? ' · В связке' : ''}
                       </div>
                       {agent.lastMutatedReason && (
                         <div className="text-[11px] text-amber-300/90 mt-0.5 line-clamp-1" title={agent.lastMutatedReason}>
@@ -2714,10 +2768,34 @@ export const AiArenaView: React.FC = () => {
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     <span>В LIVE (&ge;30 сделок, PF &ge;1.5)</span>
                   </button>
+                ) : isShadowMode ? (
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] font-mono text-cyan-300 font-semibold">
+                      Изолированная обкатка (SHADOW)
+                    </span>
+                    <button
+                      type="button"
+                      disabled={savingBotId === agent.agentId}
+                      onClick={() => handleToggleAgentMode(agent)}
+                      className="px-2.5 py-1 rounded-lg bg-cyan-950 hover:bg-emerald-900/70 border border-cyan-500/40 hover:border-emerald-500/50 text-cyan-200 hover:text-emerald-200 text-[11px] font-mono font-bold transition whitespace-nowrap"
+                    >
+                      Перевести в LIVE
+                    </button>
+                  </div>
                 ) : (
-                  <div className="text-center text-xs font-mono text-emerald-400 font-semibold flex items-center justify-center gap-1 pt-1">
-                    <ShieldCheck className="w-4 h-4 shrink-0" />
-                    <span>Допущен к боевой торговле (LIVE)</span>
+                  <div className="flex items-center justify-between gap-2 pt-1 text-xs font-mono">
+                    <div className="text-emerald-400 font-semibold flex items-center gap-1">
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <span>Допущен (LIVE)</span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingBotId === agent.agentId}
+                      onClick={() => handleToggleAgentMode(agent)}
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-cyan-950 border border-slate-700 hover:border-cyan-500/40 text-slate-400 hover:text-cyan-300 text-[10px] transition whitespace-nowrap"
+                    >
+                      В обкатку
+                    </button>
                   </div>
                 )}
               </div>
@@ -2783,6 +2861,45 @@ export const AiArenaView: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* Shadow Alpha Lab Live Telemetry Strip */}
+        <div className="grid grid-cols-3 gap-2.5 bg-slate-950/90 border border-slate-800 rounded-lg p-3 font-mono text-xs tabular-nums">
+          <div>
+            <span className="text-[10px] text-slate-400 uppercase block">Открытых SHADOW-поз.</span>
+            <span className="font-bold text-cyan-300 mt-0.5 block">
+              {shadowLabSummary.openShadowPositionsCount} / 4
+            </span>
+          </div>
+          <div>
+            <span className="text-[10px] text-slate-400 uppercase block">Закрыто SHADOW-сделок</span>
+            <span className="font-bold text-white mt-0.5 block">
+              {shadowLabSummary.shadowTradesCount} шт.
+            </span>
+          </div>
+          <div>
+            <span className="text-[10px] text-slate-400 uppercase block">SHADOW Net PnL</span>
+            <span
+              className={`font-bold mt-0.5 block ${
+                shadowLabSummary.shadowNetPnlUsdt >= 0 ? 'text-emerald-400' : 'text-rose-400'
+              }`}
+            >
+              {shadowLabSummary.shadowNetPnlUsdt >= 0 ? '+' : ''}${shadowLabSummary.shadowNetPnlUsdt.toFixed(3)}
+            </span>
+          </div>
+        </div>
+
+        {shadowOpenPositions.length > 0 && (
+          <div className="flex flex-wrap gap-2 font-mono text-[11px]">
+            {shadowOpenPositions.map((sp: any) => (
+              <span
+                key={sp.id}
+                className="px-2.5 py-1 rounded bg-cyan-950/50 border border-cyan-500/30 text-cyan-200"
+              >
+                {sp.botName?.split('·')[0]?.trim() || sp.botId}: {sp.side} {sp.symbol} @ ${Number(sp.entryPrice).toFixed(2)}
+              </span>
+            ))}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono text-xs tabular-nums">
           {shadowCandidates.map((cand) => {

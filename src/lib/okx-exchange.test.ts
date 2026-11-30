@@ -12,6 +12,8 @@ import {
   buildOkxV5Headers,
   buildOkxSetLeveragePayload,
   buildOkxMarketOrderPayload,
+  buildOkxPostOnlyOrderPayload,
+  buildOkxCancelOrderPayload,
   buildOkxAmendAlgoPayload,
   OKX_PRIMARY_API_BASE,
   isTransientOkxRetryable,
@@ -167,6 +169,31 @@ test('isTransientOkxRetryable distinguishes busy/5xx/network errors from determi
   assert.equal(isTransientOkxRetryable({ status: 200, code: '51023', msg: "Position doesn't exist" }), false);
   assert.equal(isTransientOkxRetryable({ status: 401, code: '50111', msg: 'Invalid OK-ACCESS-KEY' }), false);
   assert.equal(isTransientOkxRetryable({ netCode: 'ENOTFOUND', msg: 'getaddrinfo ENOTFOUND aws.okx.com' }), false);
+});
+
+test('OKX Post-Only Maker order and Cancel payloads format price, Algo SL/TP, and clOrdId cleanly', () => {
+  const postOnly = buildOkxPostOnlyOrderPayload({
+    symbol: 'SOLUSDT',
+    side: 'LONG',
+    contractsSz: '1.25',
+    limitPrice: 142.35,
+    slTriggerPrice: 139.8,
+    tpTriggerPrice: 146.5,
+    priceDecimals: 2,
+    clOrdId: 'ztmaker123',
+    attachAlgoClOrdId: 'zamaker123',
+    posMode: 'net_mode',
+  });
+  assert.equal(postOnly.instId, 'SOL-USDT-SWAP');
+  assert.equal(postOnly.ordType, 'post_only');
+  assert.equal(postOnly.side, 'buy');
+  assert.equal(postOnly.px, '142.35');
+  assert.equal(postOnly.sz, '1.25');
+  assert.equal(postOnly.attachAlgoOrds[0].slTriggerPx, '139.80');
+  assert.equal(postOnly.attachAlgoOrds[0].tpTriggerPx, '146.50');
+
+  const cancel = buildOkxCancelOrderPayload({ symbol: 'SOLUSDT', clOrdId: 'ztmaker123' });
+  assert.deepEqual(cancel, { instId: 'SOL-USDT-SWAP', clOrdId: 'ztmaker123' });
 });
 
 

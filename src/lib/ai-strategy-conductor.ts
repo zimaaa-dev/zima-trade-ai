@@ -28,6 +28,7 @@ export interface StrategySeedSpec {
   allowedSymbols: string[];
   dynamicScreenerScan: boolean;
   defaultEnabled: boolean;
+  defaultMode?: 'LIVE' | 'SHADOW';
 }
 
 export interface StrategyPerformanceInput {
@@ -80,6 +81,13 @@ export interface MarketSnapshotForAi {
   newsBiasScore?: number;
   recentNewsSummary?: MarketNewsSummaryItem[];
   criticalRiskSymbols?: string[];
+  microstructureContext?: {
+    quantRegime: string;
+    avgVpin: number;
+    btcOiChangePct: number;
+    btcTakerBuyRatio: number;
+    totalLiqUsd15m: number;
+  };
 }
 
 export interface StrategyMutationAction {
@@ -409,6 +417,77 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     dynamicScreenerScan: false,
     defaultEnabled: false,
   },
+];
+
+export const NEXT_GEN_ALPHA_STRATEGIES_3: StrategySeedSpec[] = [
+  {
+    agentId: 'strat-liq-cascade-hunter',
+    name: 'Cascade-VPIN · Отлов ликвидаций',
+    engineType: 'LIQ_EXHAUSTION',
+    strategyFamily: 'Liquidation Rebound',
+    preferredEvents: ['MARKET_FLUSH_SHORT', 'BTC_BOUNCE_REVERSAL', 'CROWD_EUPHORIA_COUNTER'],
+    directionBias: 'BOTH',
+    riskPerTradePct: 0.7,
+    leverage: 4,
+    tpSlRatio: 1.7,
+    targetTpPct: 2.95,
+    maxConcurrentPositions: 1,
+    confidenceThreshold: 0.2,
+    atrMultiplier: 1.4,
+    maxSpreadBps: 9,
+    weights: { obiWeight: 0.44, momentumWeight: 0.22, vwapWeight: 0.24, sentimentWeight: 0.1 },
+    allowedSymbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'SUIUSDT', 'NEARUSDT', 'DOGEUSDT'],
+    dynamicScreenerScan: true,
+    defaultEnabled: true,
+    defaultMode: 'SHADOW',
+  },
+  {
+    agentId: 'strat-oi-cvd-divergence',
+    name: 'OI-CVD · Поток Деривативов',
+    engineType: 'OI_CVD_DIV',
+    strategyFamily: 'OI CVD Orderflow',
+    preferredEvents: ['BULL_EXPANSION', 'MARKET_FLUSH_SHORT', 'LOW_VOL_RANGE'],
+    directionBias: 'BOTH',
+    riskPerTradePct: 0.75,
+    leverage: 4,
+    tpSlRatio: 1.6,
+    targetTpPct: 2.85,
+    maxConcurrentPositions: 1,
+    confidenceThreshold: 0.2,
+    atrMultiplier: 1.38,
+    maxSpreadBps: 9,
+    weights: { obiWeight: 0.38, momentumWeight: 0.3, vwapWeight: 0.22, sentimentWeight: 0.1 },
+    allowedSymbols: [...CORE_CRYPTO],
+    dynamicScreenerScan: true,
+    defaultEnabled: true,
+    defaultMode: 'SHADOW',
+  },
+  {
+    agentId: 'strat-btc-beta-rotation',
+    name: 'Beta-Pairs · Спред к BTC',
+    engineType: 'BETA_SPREAD',
+    strategyFamily: 'Beta Neutral Rotation',
+    preferredEvents: ['LOW_VOL_RANGE', 'BULL_EXPANSION', 'BTC_BOUNCE_REVERSAL'],
+    directionBias: 'BOTH',
+    riskPerTradePct: 0.75,
+    leverage: 4,
+    tpSlRatio: 1.6,
+    targetTpPct: 2.75,
+    maxConcurrentPositions: 2,
+    confidenceThreshold: 0.19,
+    atrMultiplier: 1.35,
+    maxSpreadBps: 8,
+    weights: { obiWeight: 0.28, momentumWeight: 0.36, vwapWeight: 0.26, sentimentWeight: 0.1 },
+    allowedSymbols: ['SOLUSDT', 'SUIUSDT', 'NEARUSDT', 'AVAXUSDT', 'LINKUSDT', 'XRPUSDT'],
+    dynamicScreenerScan: true,
+    defaultEnabled: true,
+    defaultMode: 'SHADOW',
+  },
+];
+
+export const FULL_STRATEGY_CATALOG: StrategySeedSpec[] = [
+  ...STRATEGY_CATALOG_14,
+  ...NEXT_GEN_ALPHA_STRATEGIES_3,
 ];
 
 /**
@@ -1052,16 +1131,21 @@ export function buildAiConductorPrompt(
       ? `Свежие новости и сигналы (bias=${(snapshot.newsBiasScore ?? 0).toFixed(2)}): ${JSON.stringify(snapshot.recentNewsSummary.slice(0, 8))}`
       : 'Свежие новости: нейтральный фон без экстренных заголовков.';
 
+  const microBlock = snapshot.microstructureContext
+    ? `Микроструктура OKX: режим=${snapshot.microstructureContext.quantRegime}, VPIN=${snapshot.microstructureContext.avgVpin.toFixed(2)}, BTC OI Δ=${snapshot.microstructureContext.btcOiChangePct.toFixed(2)}%, TakerBuy=${(snapshot.microstructureContext.btcTakerBuyRatio * 100).toFixed(0)}%, Ликвидации 15м=$${Math.round(snapshot.microstructureContext.totalLiqUsd15m / 1000)}k.`
+    : 'Микроструктура OKX: базовый L2 срез.';
+
   return [
-    'Ты — главный ИИ-дирижёр портфеля из 14 алготрейдинговых стратегий OKX Demo.',
-    'Твоя задача: проанализировать текущее рыночное событие, свежие новости, настройки риска и статистику стратегий, задать направление политики сделок, выбрать связку из 3–5 лучших стратегий (при MARKET_FLUSH_SHORT отдавай приоритет SHORT_ONLY/BOTH и отключай LONG_ONLY) и предложить 1–3 точечные мутации параметров (целевой TP в диапазоне 2.2–3.4% для высокого WinRate).',
+    'Ты — главный ИИ-дирижёр портфеля алготрейдинговых стратегий OKX.',
+    'Используй протокол дебатов "Бык против Медведя + Риск-Вето" строго по числовым метрикам (без домыслов): сначала сопоставь бычьи аргументы (OI, TakerBuy, новости) против медвежьих рисков (VPIN-токсичность, каскады ликвидаций, перекос толпы), затем выбери направление политики и связку из 3–5 лучших стратегий + 1–3 точечные мутации (TP 2.2–3.4%, риск 0.65–1.05%).',
     `Текущий рынок: ${JSON.stringify({ ...snapshot, recentNewsSummary: undefined })}`,
+    microBlock,
     newsBlock,
     `Матрица стратегий: ${JSON.stringify(rows)}`,
     'Правила ответа:',
     '1) Ответь ТОЛЬКО валидным JSON объектом без markdown-обёртки.',
-    '2) Формат JSON: {"summary":"краткий вывод с опорой на рынок и новости (2-3 предложения)","allowedDirectionMode":"BOTH|SHORT_PREFERRED|LONG_PREFERRED|DEFENSE_ONLY","blockedSymbols":[],"activeComboIds":["id1","id2","id3","id4"],"mutations":[{"agentId":"id","reason":"причина","confidenceThresholdDelta":0.01,"riskPerTradePct":1.2,"targetTpPct":2.75}]}',
-    '3) В activeComboIds обязательно включи от 3 до 5 реально существующих agentId из списка выше (минимум 3!), строго соответствующих событию primaryEvent и новостям.',
+    '2) Формат JSON: {"summary":"краткий синтез дебата Бык vs Медведь (2-3 предложения)","allowedDirectionMode":"BOTH|SHORT_PREFERRED|LONG_PREFERRED|DEFENSE_ONLY","blockedSymbols":[],"activeComboIds":["id1","id2","id3","id4"],"mutations":[{"agentId":"id","reason":"причина","confidenceThresholdDelta":0.01,"riskPerTradePct":0.95,"targetTpPct":2.75}]}',
+    '3) В activeComboIds обязательно включи от 3 до 5 реально существующих agentId из списка выше (минимум 3!), строго соответствующих событию primaryEvent и микроструктуре.',
     '4) Поле blockedSymbols оставь пустым [], если по монете нет критических негативных новостей (взлом/делистинг/иск SEC) или явного перекоса толпы >75%. Не блокируй BTCUSDT, ETHUSDT, XAUUSDT без критического риска.',
   ].join('\n');
 }

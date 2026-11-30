@@ -326,6 +326,70 @@ export function buildOkxMarketOrderPayload(params: {
   return payload;
 }
 
+export function buildOkxPostOnlyOrderPayload(params: {
+  symbol: string;
+  side: 'LONG' | 'SHORT';
+  contractsSz: string;
+  limitPrice: number;
+  slTriggerPrice?: number;
+  tpTriggerPrice?: number;
+  priceDecimals?: number;
+  clOrdId?: string;
+  attachAlgoClOrdId?: string;
+  posMode?: OkxPositionMode;
+}): Record<string, any> {
+  const isBuy = params.side === 'LONG';
+  const prec = params.priceDecimals ?? 4;
+  const payload: Record<string, any> = {
+    instId: toOkxSwapInstId(params.symbol),
+    tdMode: 'isolated',
+    side: isBuy ? 'buy' : 'sell',
+    ordType: 'post_only',
+    px: Number(params.limitPrice).toFixed(prec),
+    sz: params.contractsSz,
+  };
+
+  if (params.posMode === 'long_short_mode') {
+    payload.posSide = params.side === 'LONG' ? 'long' : 'short';
+  }
+  if (params.clOrdId) {
+    payload.clOrdId = params.clOrdId.slice(0, 32);
+  }
+
+  if (params.slTriggerPrice || params.tpTriggerPrice) {
+    const algo: Record<string, string> = {};
+    if (params.attachAlgoClOrdId) {
+      algo.attachAlgoClOrdId = params.attachAlgoClOrdId.slice(0, 32);
+    }
+    if (params.tpTriggerPrice && params.tpTriggerPrice > 0) {
+      algo.tpTriggerPx = Number(params.tpTriggerPrice).toFixed(prec);
+      algo.tpOrdPx = '-1';
+      algo.tpTriggerPxType = 'mark';
+    }
+    if (params.slTriggerPrice && params.slTriggerPrice > 0) {
+      algo.slTriggerPx = Number(params.slTriggerPrice).toFixed(prec);
+      algo.slOrdPx = '-1';
+      algo.slTriggerPxType = 'mark';
+    }
+    payload.attachAlgoOrds = [algo];
+  }
+
+  return payload;
+}
+
+export function buildOkxCancelOrderPayload(params: {
+  symbol: string;
+  ordId?: string;
+  clOrdId?: string;
+}): Record<string, string> {
+  const payload: Record<string, string> = {
+    instId: toOkxSwapInstId(params.symbol),
+  };
+  if (params.ordId) payload.ordId = params.ordId;
+  else if (params.clOrdId) payload.clOrdId = params.clOrdId;
+  return payload;
+}
+
 export function buildOkxAmendAlgoPayload(params: {
   symbol: string;
   algoId: string;
