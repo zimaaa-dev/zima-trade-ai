@@ -351,7 +351,9 @@ export default function App() {
             </span>
             <span aria-hidden="true">·</span>
             <span className={health?.isKillSwitchActive ? 'text-rose-400' : 'text-emerald-400'}>
-              {health?.isKillSwitchActive ? 'Kill-Switch Активен' : 'Риск-Контроль 1.5% / 5.0%'}
+              {health?.isKillSwitchActive
+                ? 'Kill-Switch Активен'
+                : `Риск-Контроль 0.9–1.0% / ${health?.mode === 'LIVE' && health?.okxDemoTrading === false ? '2.0%' : '3.0%'}`}
             </span>
           </div>
         </div>
