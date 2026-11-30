@@ -328,6 +328,56 @@ test('Two-Stage Trailing Stop: moves to fee-safe Break-Even at +1.15% without ch
   assert.equal(stage2.newSlPrice, 100.99);
   assert.equal(stage2.isBreakEven, true);
   assert.equal(stage2.isTrailing, true);
+
+  // Tuned protection profile: Stage 1 BE @ +0.85% (+0.20% cushion), Stage 2 Trail @ +1.75% (50% lock)
+  const tunedPreBe = computeTrailingStopPrice({
+    side: 'LONG',
+    entryPrice: 100.0,
+    currentPrice: 100.6,
+    currentSlPrice: 98.5,
+    priceDecimals: 2,
+    breakEvenActivationPct: 0.85,
+    activationPct: 1.75,
+    feeBufferPct: 0.20,
+    lockFraction: 0.50,
+  });
+  assert.equal(tunedPreBe.updated, false);
+  assert.equal(tunedPreBe.isBreakEven, false);
+  assert.equal(tunedPreBe.isTrailing, false);
+
+  const tunedBe = computeTrailingStopPrice({
+    side: 'LONG',
+    entryPrice: 100.0,
+    currentPrice: 100.9,
+    currentSlPrice: 98.5,
+    previousPeakPrice: tunedPreBe.newPeakPrice,
+    priceDecimals: 2,
+    breakEvenActivationPct: 0.85,
+    activationPct: 1.75,
+    feeBufferPct: 0.20,
+    lockFraction: 0.50,
+  });
+  assert.equal(tunedBe.updated, true);
+  assert.equal(tunedBe.newSlPrice, 100.20);
+  assert.equal(tunedBe.isBreakEven, true);
+  assert.equal(tunedBe.isTrailing, false);
+
+  const tunedTrail = computeTrailingStopPrice({
+    side: 'LONG',
+    entryPrice: 100.0,
+    currentPrice: 101.8,
+    currentSlPrice: tunedBe.newSlPrice,
+    previousPeakPrice: tunedBe.newPeakPrice,
+    priceDecimals: 2,
+    breakEvenActivationPct: 0.85,
+    activationPct: 1.75,
+    feeBufferPct: 0.20,
+    lockFraction: 0.50,
+  });
+  assert.equal(tunedTrail.updated, true);
+  assert.equal(tunedTrail.newSlPrice, 100.90);
+  assert.equal(tunedTrail.isBreakEven, true);
+  assert.equal(tunedTrail.isTrailing, true);
 });
 
 test('MSK Night Mode: applies stricter spread, 0.75x risk in Asia night, 0.5x around 03:00 MSK rollover, and 1.0x in daytime or when disabled', () => {

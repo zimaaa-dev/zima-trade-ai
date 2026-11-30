@@ -305,6 +305,21 @@ test('[Freqtrade Port] checkFreqtradeMinimalRoi and evaluateFreqtradeShouldExit 
   const roiAt20m = checkFreqtradeMinimalRoi(20, 0.011);
   assert.equal(roiAt20m.roiReached, true);
   assert.equal(roiAt20m.matchedBucketMinutes, 15);
+
+  // 5. Tuned Trend-Grid ROI table harvests +2.3% at 120m cleanly
+  const tunedGridRoi = evaluateFreqtradeShouldExit({
+    side: 'LONG',
+    entryPrice: 100.0,
+    currentPrice: 102.5,
+    slPrice: 100.2,
+    isBreakEven: true,
+    isTrailing: false,
+    openedAt: now - 125 * 60 * 1000,
+    nowTs: now,
+    roiTable: { 0: 0.029, 120: 0.023, 240: 0.018, 480: 0.013, 720: 0.009 },
+  });
+  assert.equal(tunedGridRoi.shouldExit, true);
+  assert.equal(tunedGridRoi.exitType, 'ROI');
 });
 
 test('[Freqtrade Port] evaluateLowProfitPairsProtection, applyFreqtradePairlistPipeline, and FreqAI DI_values work accurately', () => {

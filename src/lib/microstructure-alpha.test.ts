@@ -195,6 +195,24 @@ test('classifyQuantMarketRegime and evaluateMetaLabelQualityGate filter weak cho
   });
   assert.equal(chopMomentumBlocked.passed, false);
   assert.match(chopMomentumBlocked.reason || '', /Chop Guard/);
+
+  // Mean Reversion / L2 Orderflow with real flow confirmation passes CHOP_SIDEWAYS at 0.57 threshold
+  const chopMeanRevAligned = evaluateMetaLabelQualityGate({
+    side: 'LONG',
+    compositeScore: 0.31,
+    confidenceThreshold: 0.27,
+    spreadBps: 1.5,
+    targetTpPct: 2.6,
+    atrPct: 1.4,
+    mtfAlignmentScore: 0.2,
+    oiQuadrant: 'TRUE_BULL_BUILD',
+    vpin: 0.44,
+    ofiNormalized: 0.22,
+    quantRegime: 'CHOP_SIDEWAYS',
+    strategyFamily: 'Mean Reversion',
+  });
+  assert.equal(chopMeanRevAligned.thresholdUsed, 0.57);
+  assert.equal(chopMeanRevAligned.passed, true);
 });
 
 test('computeBetaRelativeStrength and buildPostOnlyMakerPlan calculate residual alpha and passive maker prices', () => {

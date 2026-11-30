@@ -445,7 +445,12 @@ export function evaluateMetaLabelQualityGate(params: {
     famLower.includes('squeeze') ||
     famLower.includes('rotation');
   const isMeanRev =
-    famLower.includes('mean') || famLower.includes('bounce') || famLower.includes('crowd') || famLower.includes('fade');
+    famLower.includes('mean') ||
+    famLower.includes('bounce') ||
+    famLower.includes('crowd') ||
+    famLower.includes('fade') ||
+    famLower.includes('orderflow') ||
+    famLower.includes('l2');
 
   // Strict CHOP_SIDEWAYS quiet-market guard: block trend/breakout/momentum whipsaws completely unless confirmed by direct TG channel alpha
   if (quantRegime === 'CHOP_SIDEWAYS' && isBreakoutOrMomentum && !hasDirectChannelSignal) {
@@ -500,7 +505,9 @@ export function evaluateMetaLabelQualityGate(params: {
   const thresholdUsed = hasDirectChannelSignal
     ? 0.5
     : quantRegime === 'CHOP_SIDEWAYS'
-    ? 0.62
+    ? isMeanRev
+      ? 0.57
+      : 0.62
     : 0.56;
 
   const passed = metaProbability >= thresholdUsed;
