@@ -259,4 +259,21 @@ test('computeBetaRelativeStrength and buildPostOnlyMakerPlan calculate residual 
     isUrgentImpulse: true,
   });
   assert.equal(urgentPlan.executionMode, 'MARKET');
+
+  const smoothQuietTrend = evaluateMetaLabelQualityGate({
+    side: 'LONG',
+    compositeScore: 0.34,
+    confidenceThreshold: 0.27,
+    spreadBps: 1.5,
+    targetTpPct: 2.75,
+    atrPct: 1.6,
+    mtfAlignmentScore: 0.55,
+    oiQuadrant: 'NEUTRAL',
+    vpin: 0.44,
+    ofiNormalized: 0.08,
+    quantRegime: 'QUIET_TREND',
+    strategyFamily: 'Momentum Breakout',
+  });
+  assert.equal(smoothQuietTrend.passed, true);
 });
+

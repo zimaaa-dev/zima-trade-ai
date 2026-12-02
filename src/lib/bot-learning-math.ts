@@ -682,6 +682,9 @@ export function evaluateFreqtradeShouldExit(params: {
     momentumSignal: number;
   };
   roiTable?: Record<number, number>;
+  minExitSignalNetProfitRatio?: number;
+  rsiExitThresholdLong?: number;
+  rsiExitThresholdShort?: number;
 }): {
   shouldExit: boolean;
   exitType: 'NONE' | 'EXIT_SIGNAL' | 'STOP_LOSS' | 'ROI' | 'TRAILING_STOP_LOSS';
@@ -701,6 +704,9 @@ export function evaluateFreqtradeShouldExit(params: {
     roundTripFeeRatio = 0.0011,
     liveFeatures,
     roiTable = DEFAULT_FREQTRADE_MINIMAL_ROI,
+    minExitSignalNetProfitRatio = 0.0025,
+    rsiExitThresholdLong = 67,
+    rsiExitThresholdShort = 33,
   } = params;
 
   const dirSign = side === 'LONG' ? 1 : -1;
@@ -730,18 +736,18 @@ export function evaluateFreqtradeShouldExit(params: {
   }
 
   // 2. Check `populate_exit_trend` + `exit_profit_only`:
-  // - If RSI reaches exhaustion (>= 67 for LONG / <= 33 for SHORT), harvest profit once netProfitRatio >= 0.0025 (+0.25%).
-  // - For pure L2 OBI reversal without RSI exhaustion, require netProfitRatio >= 0.0085 (+0.85% move = +8.5% ROE at 10x)
-  //   so normal 3.5s orderbook flickers do not prematurely cut winning trades at +$0.04 before TP1 (1.55R).
-  if (liveFeatures && netProfitRatio >= 0.0025) {
+  // Require meaningful net profit >= minExitSignalNetProfitRatio (live engine passes 0.0145 = +1.45% net)
+  // so winners are not chopped at +$0.40 before BE/Trailing/TP.
+  if (liveFeatures && netProfitRatio >= minExitSignalNetProfitRatio) {
+    const obiFloor = Math.max(0.0085, minExitSignalNetProfitRatio);
     const isLongReversal =
       side === 'LONG' &&
-      (liveFeatures.rsi14 >= 67 ||
-        (netProfitRatio >= 0.0085 && liveFeatures.obi <= -0.22 && liveFeatures.momentumSignal < 0.02));
+      (liveFeatures.rsi14 >= rsiExitThresholdLong ||
+        (netProfitRatio >= obiFloor && liveFeatures.obi <= -0.22 && liveFeatures.momentumSignal < 0.02));
     const isShortReversal =
       side === 'SHORT' &&
-      (liveFeatures.rsi14 <= 33 ||
-        (netProfitRatio >= 0.0085 && liveFeatures.obi >= 0.22 && liveFeatures.momentumSignal > -0.02));
+      (liveFeatures.rsi14 <= rsiExitThresholdShort ||
+        (netProfitRatio >= obiFloor && liveFeatures.obi >= 0.22 && liveFeatures.momentumSignal > -0.02));
 
     if (isLongReversal || isShortReversal) {
       return {
@@ -2273,6 +2279,25 @@ const SYNTHETIC_EQUITY_OR_INDEX_BASES = new Set([
   'STRIPE',
   'DATABRICKS',
   'DISCORD',
+  'SKHYNIX',
+  'HYNIX',
+  'SAMSUNG',
+  'UNITREE',
+  'FIGMA',
+  'PERPLEXITY',
+  'ANDURIL',
+  'BYTEDANCE',
+  'H100',
+  'B200',
+  'BZ',
+  'XCU',
+  'XPT',
+  'XPD',
+  'BYD',
+  'TSMC',
+  'GLD',
+  'SLV',
+  'TLT',
 ]);
 
 export function isEligibleDynamicCryptoSymbol(symbol: string, goldAllowed: boolean = true): boolean {

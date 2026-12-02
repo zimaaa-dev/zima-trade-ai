@@ -28,6 +28,7 @@ import {
   isRealTelegramChatId,
   computeFeedItemFreshnessWeight,
   resolveDynamicCryptoUniverse,
+  isEligibleDynamicCryptoSymbol,
   type SymbolCooldownEntry,
   type KlineBar,
 } from './bot-learning-math.ts';
@@ -793,3 +794,47 @@ test('MARKET_FLUSH_SHORT allows healthy-RSI trend continuation & neutral-OBI mom
   }
   assert.ok(curBrain.confidenceThreshold <= 0.30);
 });
+
+test('Live R:R calibration holds +0.45%..+1.0% winners past noise and synthetic stocks/commodities are rejected', () => {
+  const now = 1795400000000;
+  const holdAtHalfPct = evaluateFreqtradeShouldExit({
+    side: 'LONG',
+    entryPrice: 100.0,
+    currentPrice: 100.6, // +0.60% gross / ~+0.50% net
+    slPrice: 98.55,
+    openedAt: now - 30 * 60 * 1000,
+    nowTs: now,
+    liveFeatures: { obi: -0.25, rsi14: 69.0, momentumSignal: -0.1 },
+    minExitSignalNetProfitRatio: 0.0145,
+    rsiExitThresholdLong: 73,
+    rsiExitThresholdShort: 27,
+    roiTable: { 0: 0.032, 180: 0.026, 360: 0.021, 720: 0.016, 1080: 0.012 },
+  });
+  assert.equal(holdAtHalfPct.shouldExit, false);
+
+  const exitAtPeakExhaustion = evaluateFreqtradeShouldExit({
+    side: 'LONG',
+    entryPrice: 100.0,
+    currentPrice: 101.7, // +1.70% gross / +1.60% net >= 1.45%
+    slPrice: 100.22,
+    openedAt: now - 90 * 60 * 1000,
+    nowTs: now,
+    liveFeatures: { obi: -0.22, rsi14: 74.5, momentumSignal: -0.15 },
+    minExitSignalNetProfitRatio: 0.0145,
+    rsiExitThresholdLong: 73,
+    rsiExitThresholdShort: 27,
+    roiTable: { 0: 0.032, 180: 0.026, 360: 0.021, 720: 0.016, 1080: 0.012 },
+  });
+  assert.equal(exitAtPeakExhaustion.shouldExit, true);
+  assert.equal(exitAtPeakExhaustion.exitType, 'EXIT_SIGNAL');
+
+  assert.equal(isEligibleDynamicCryptoSymbol('BTCUSDT', true), true);
+  assert.equal(isEligibleDynamicCryptoSymbol('ETHUSDT', true), true);
+  assert.equal(isEligibleDynamicCryptoSymbol('XAUUSDT', true), true);
+  assert.equal(isEligibleDynamicCryptoSymbol('SKHYNIXUSDT', true), false);
+  assert.equal(isEligibleDynamicCryptoSymbol('UNITREEUSDT', true), false);
+  assert.equal(isEligibleDynamicCryptoSymbol('H100USDT', true), false);
+  assert.equal(isEligibleDynamicCryptoSymbol('XAGUSDT', true), false);
+  assert.equal(isEligibleDynamicCryptoSymbol('ANDURILUSDT', true), false);
+});
+

@@ -8,6 +8,7 @@ import type { InstrumentRules } from './engine-math.ts';
 
 export interface OkxInstrumentRegistryEntry extends OkxSwapInstrument {
   minNotional?: number;
+  instCategory?: string;
   verifiedFromExchange: boolean;
   fetchedAt: number;
 }
@@ -17,6 +18,16 @@ export interface OkxInstrumentRegistryState {
   lastRefreshedAt: number;
   lastRefreshOk: boolean;
   lastError: string | null;
+}
+
+export function isOkxCryptoOrAllowedGoldRow(row: any, goldAllowed: boolean = true): boolean {
+  const instId = String(row?.instId || '').toUpperCase();
+  if (!instId.endsWith('-USDT-SWAP')) return false;
+  const cat = row?.instCategory !== undefined && row?.instCategory !== null ? String(row.instCategory).trim() : '';
+  if (!cat) return true; // Backward-compatible if mock/cache omits instCategory
+  if (cat === '1') return true;
+  if (goldAllowed && instId === 'XAU-USDT-SWAP') return true;
+  return false;
 }
 
 export function createOkxInstrumentRegistry(
@@ -51,12 +62,18 @@ export function ingestOkxSwapCatalogRows(
     const instId = String(row?.instId || '').toUpperCase();
     if (!instId.endsWith('-USDT-SWAP')) continue;
     const symbol = fromOkxSwapInstId(instId);
+    if (!isOkxCryptoOrAllowedGoldRow(row, true)) {
+      delete state.entries[symbol];
+      continue;
+    }
     const ctVal = parseFloat(String(row?.ctVal || '0'));
     const lotSz = parseFloat(String(row?.lotSz || '0'));
     const minSz = parseFloat(String(row?.minSz || '0'));
     const tickSz = parseFloat(String(row?.tickSz || '0'));
     const maxLever = parseFloat(String(row?.lever || '20'));
     const minNotionalRaw = parseFloat(String(row?.minNotional || '0'));
+    const instCategory =
+      row?.instCategory !== undefined && row?.instCategory !== null ? String(row.instCategory).trim() : undefined;
 
     if (ctVal > 0 && lotSz > 0 && minSz > 0 && tickSz > 0) {
       state.entries[symbol] = {
@@ -68,6 +85,7 @@ export function ingestOkxSwapCatalogRows(
         tickSz,
         maxLever: Number.isFinite(maxLever) && maxLever > 0 ? maxLever : 20,
         minNotional: Number.isFinite(minNotionalRaw) && minNotionalRaw > 0 ? minNotionalRaw : undefined,
+        instCategory,
         verifiedFromExchange: true,
         fetchedAt: nowTs,
       };

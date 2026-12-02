@@ -14,6 +14,7 @@ import {
 import {
   createOkxInstrumentRegistry,
   ingestOkxSwapCatalogRows,
+  isOkxCryptoOrAllowedGoldRow,
   resolveInstrumentForOrder,
 } from './okx-instrument-registry.ts';
 import {
@@ -294,3 +295,33 @@ test('Startup Reconciliation transitions RECOVERY -> READY, flags ORPHANED witho
   assert.equal(readyOrphan.orphanedExchangePositions.length, 1);
   assert.deepEqual(readyOrphan.blockedSymbols, ['XRPUSDT']);
 });
+
+test('OKX Instrument Registry filters out instCategory 3 stocks and non-XAU instCategory 4 commodities', () => {
+  const reg = createOkxInstrumentRegistry(DEFAULT_OKX_SWAP_INSTRUMENTS);
+  const now = 1_760_000_000_000;
+
+  assert.equal(isOkxCryptoOrAllowedGoldRow({ instId: 'BTC-USDT-SWAP', instCategory: '1' }, true), true);
+  assert.equal(isOkxCryptoOrAllowedGoldRow({ instId: 'XAU-USDT-SWAP', instCategory: '4' }, true), true);
+  assert.equal(isOkxCryptoOrAllowedGoldRow({ instId: 'XAU-USDT-SWAP', instCategory: '4' }, false), false);
+  assert.equal(isOkxCryptoOrAllowedGoldRow({ instId: 'SKHYNIX-USDT-SWAP', instCategory: '3' }, true), false);
+  assert.equal(isOkxCryptoOrAllowedGoldRow({ instId: 'UNITREE-USDT-SWAP', instCategory: '3' }, true), false);
+  assert.equal(isOkxCryptoOrAllowedGoldRow({ instId: 'H100-USDT-SWAP', instCategory: '4' }, true), false);
+  assert.equal(isOkxCryptoOrAllowedGoldRow({ instId: 'XAG-USDT-SWAP', instCategory: '4' }, true), false);
+
+  const count = ingestOkxSwapCatalogRows(
+    reg,
+    [
+      { instId: 'BTC-USDT-SWAP', instCategory: '1', ctVal: '0.01', lotSz: '0.01', minSz: '0.01', tickSz: '0.1', lever: '100' },
+      { instId: 'XAU-USDT-SWAP', instCategory: '4', ctVal: '0.001', lotSz: '1', minSz: '1', tickSz: '0.1', lever: '50' },
+      { instId: 'SKHYNIX-USDT-SWAP', instCategory: '3', ctVal: '1', lotSz: '1', minSz: '1', tickSz: '0.1', lever: '10' },
+      { instId: 'H100-USDT-SWAP', instCategory: '4', ctVal: '1', lotSz: '1', minSz: '1', tickSz: '0.1', lever: '10' },
+    ],
+    now
+  );
+  assert.equal(count, 2);
+  assert.ok(reg.entries['BTCUSDT']);
+  assert.ok(reg.entries['XAUUSDT']);
+  assert.equal(reg.entries['SKHYNIXUSDT'], undefined);
+  assert.equal(reg.entries['H100USDT'], undefined);
+});
+

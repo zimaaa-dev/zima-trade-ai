@@ -1157,6 +1157,26 @@ function clampNum(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+export function isStrategyCompatibleWithDirection(
+  directionBias: 'BOTH' | 'LONG_ONLY' | 'SHORT_ONLY' | undefined,
+  primaryEvent: MarketEventKey,
+  allowedDirectionMode?: AiAllowedDirectionMode
+): boolean {
+  const effectiveMode = allowedDirectionMode || resolveDefaultDirectionModeForEvent(primaryEvent);
+  if (directionBias === 'LONG_ONLY' && (effectiveMode === 'SHORT_PREFERRED' || primaryEvent === 'MARKET_FLUSH_SHORT')) {
+    return false;
+  }
+  if (
+    directionBias === 'SHORT_ONLY' &&
+    (effectiveMode === 'LONG_PREFERRED' ||
+      primaryEvent === 'BULL_EXPANSION' ||
+      primaryEvent === 'BTC_BOUNCE_REVERSAL')
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function parseAiConductorResponse(
   rawText: string,
   strategies: StrategyPerformanceInput[],
@@ -1179,31 +1199,8 @@ export function parseAiConductorResponse(
 
   try {
     const parsed = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+    const strategyById = new Map(strategies.map((s) => [s.agentId, s]));
     const validIds = new Set(strategies.map((s) => s.agentId));
-    const comboIds: string[] = Array.isArray(parsed.activeComboIds)
-      ? Array.from(
-          new Set(
-            parsed.activeComboIds
-              .map((x: unknown) => String(x || '').trim())
-              .filter((id: string) => validIds.has(id))
-          )
-        ).slice(0, 3) as string[]
-      : [];
-
-    if (comboIds.length < 2) {
-      return null;
-    }
-
-    const minComboTarget = Math.min(3, strategies.length);
-    if (comboIds.length < minComboTarget) {
-      const ranked = rankStrategiesForSnapshot(snapshot, strategies);
-      for (const candidate of ranked) {
-        if (comboIds.length >= minComboTarget) break;
-        if (!comboIds.includes(candidate.agentId)) {
-          comboIds.push(candidate.agentId);
-        }
-      }
-    }
 
     const validDirectionModes = new Set<AiAllowedDirectionMode>([
       'BOTH',
@@ -1216,6 +1213,48 @@ export function parseAiConductorResponse(
       validDirectionModes.has(parsed.allowedDirectionMode as AiAllowedDirectionMode)
         ? (parsed.allowedDirectionMode as AiAllowedDirectionMode)
         : resolveDefaultDirectionModeForEvent(snapshot.primaryEvent);
+
+    const rawValidComboIds: string[] = Array.isArray(parsed.activeComboIds)
+      ? Array.from(
+          new Set(
+            parsed.activeComboIds
+              .map((x: unknown) => String(x || '').trim())
+              .filter((id: string) => validIds.has(id))
+          )
+        ) as string[]
+      : [];
+
+    if (rawValidComboIds.length < 2) {
+      return null;
+    }
+
+    // Filter out strategies whose hard directionBias opposes the active regime/direction policy
+    const comboIds: string[] = rawValidComboIds
+      .filter((id) => {
+        const strat = strategyById.get(id);
+        return isStrategyCompatibleWithDirection(strat?.directionBias, snapshot.primaryEvent, allowedDirectionMode);
+      })
+      .slice(0, 3);
+
+    const minComboTarget = Math.min(3, strategies.length);
+    if (comboIds.length < minComboTarget) {
+      const ranked = rankStrategiesForSnapshot(snapshot, strategies, allowedDirectionMode);
+      for (const candidate of ranked) {
+        if (comboIds.length >= minComboTarget) break;
+        if (
+          !comboIds.includes(candidate.agentId) &&
+          isStrategyCompatibleWithDirection(candidate.directionBias, snapshot.primaryEvent, allowedDirectionMode)
+        ) {
+          comboIds.push(candidate.agentId);
+        }
+      }
+      for (const candidate of ranked) {
+        if (comboIds.length >= minComboTarget) break;
+        if (!comboIds.includes(candidate.agentId)) {
+          comboIds.push(candidate.agentId);
+        }
+      }
+    }
 
     const anchorSymbols = new Set(['BTCUSDT', 'ETHUSDT', 'XAUUSDT']);
     const criticalSet = new Set((snapshot.criticalRiskSymbols || []).map((s) => s.toUpperCase()));
@@ -1244,9 +1283,21 @@ export function parseAiConductorResponse(
         ).slice(0, 3) as string[]
       : [];
 
+    // Guard LLM mutations identically to deterministic fallback:
+    // prevent repeated +0.01 threshold bumps when a strategy has 0 trades or no new closed trades since lastMutatedAt.
     const mutations: StrategyMutationAction[] = Array.isArray(parsed.mutations)
       ? parsed.mutations
-          .filter((m: any) => m && validIds.has(String(m.agentId || '')))
+          .filter((m: any) => {
+            if (!m) return false;
+            const agentId = String(m.agentId || '');
+            const strat = strategyById.get(agentId);
+            if (!strat) return false;
+            if (strat.tradesCount <= 0) return false;
+            const hasNewTradesSinceMutation =
+              !strat.lastMutatedAt ||
+              (typeof strat.latestTradeClosedAt === 'number' && strat.latestTradeClosedAt > strat.lastMutatedAt);
+            return hasNewTradesSinceMutation;
+          })
           .slice(0, 4)
           .map((m: any) => ({
             agentId: String(m.agentId),
@@ -1295,9 +1346,14 @@ export function parseAiConductorResponse(
 
 export function rankStrategiesForSnapshot(
   snapshot: MarketSnapshotForAi,
-  strategies: StrategyPerformanceInput[]
+  strategies: StrategyPerformanceInput[],
+  allowedDirectionMode?: AiAllowedDirectionMode
 ): StrategyPerformanceInput[] {
   return [...strategies].sort((a, b) => {
+    const aCompat = isStrategyCompatibleWithDirection(a.directionBias, snapshot.primaryEvent, allowedDirectionMode) ? 1 : 0;
+    const bCompat = isStrategyCompatibleWithDirection(b.directionBias, snapshot.primaryEvent, allowedDirectionMode) ? 1 : 0;
+    if (aCompat !== bCompat) return bCompat - aCompat;
+
     const aEventMatch = (a.preferredEvents || []).includes(snapshot.primaryEvent) ? 2.5 : 0;
     const bEventMatch = (b.preferredEvents || []).includes(snapshot.primaryEvent) ? 2.5 : 0;
     const aSecMatch = (a.preferredEvents || []).some((e) => snapshot.secondaryEvents.includes(e)) ? 0.8 : 0;
@@ -1328,7 +1384,8 @@ export function applyDeterministicEvolutionFallback(
   strategies: StrategyPerformanceInput[],
   meta?: { modelUsed?: string; latencyMs?: number; nowTs?: number }
 ): AiConductorDecision {
-  const ranked = rankStrategiesForSnapshot(snapshot, strategies);
+  const allowedDirectionMode = resolveDefaultDirectionModeForEvent(snapshot.primaryEvent);
+  const ranked = rankStrategiesForSnapshot(snapshot, strategies, allowedDirectionMode);
 
   const activeComboIds = ranked.slice(0, 3).map((s) => s.agentId);
 
@@ -1362,8 +1419,6 @@ export function applyDeterministicEvolutionFallback(
     .slice(0, 3)
     .map((s) => s.name.split('·')[0].trim())
     .join(', ');
-
-  const allowedDirectionMode = resolveDefaultDirectionModeForEvent(snapshot.primaryEvent);
 
   return {
     timestamp: meta?.nowTs ?? Date.now(),

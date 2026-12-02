@@ -861,3 +861,83 @@ test('NEXT_GEN_ALPHA_STRATEGIES_3 start safely in SHADOW mode and extend FULL_ST
   assert.ok(prompt.includes('CHOP_SIDEWAYS'));
   assert.ok(prompt.includes('TakerBuy=56%'));
 });
+
+test('parseAiConductorResponse blocks LLM mutations without fresh closed trades and removes direction-conflicting strategies', () => {
+  const baseSnap: MarketSnapshotForAi = {
+    regimeLabel: 'Медвежий пролив',
+    primaryEvent: 'MARKET_FLUSH_SHORT',
+    secondaryEvents: [],
+    eventLabelRu: 'Общерыночный пролив',
+    btcPrice: 64000,
+    btcChange24hPct: -4.2,
+    btcEmaTrendBps: -25.0,
+    btcVwapDevPct: -1.1,
+    marketBreadthPct: 18,
+    avgAtrPct: 2.8,
+    maxCrowdSharePct: 68,
+    crowdedSymbols: [],
+    isMacroBlocked: false,
+    isNightSession: false,
+    openPositionsCount: 0,
+    workingCapitalUsdt: 300,
+  };
+
+  const nowTs = 1_796_000_000_000;
+  const perfList: StrategyPerformanceInput[] = STRATEGY_CATALOG_14.map((s) => ({
+    agentId: s.agentId,
+    name: s.name,
+    strategyFamily: s.strategyFamily,
+    preferredEvents: s.preferredEvents,
+    directionBias: s.directionBias,
+    isEnabled: s.defaultEnabled,
+    tradesCount:
+      s.agentId === 'strat-trend-flush-rider'
+        ? 4
+        : s.agentId === 'agent-onnx-ppo-v2'
+        ? 3
+        : 0,
+    winRatePct: 45,
+    profitFactor: 1.2,
+    realizedPnlUsdt: -0.5,
+    riskPerTradePct: s.riskPerTradePct,
+    targetTpPct: s.targetTpPct,
+    confidenceThreshold: s.confidenceThreshold,
+    atrMultiplier: s.atrMultiplier,
+    weights: s.weights,
+    lastMutatedAt: s.agentId === 'agent-onnx-ppo-v2' ? nowTs - 120_000 : undefined,
+    latestTradeClosedAt:
+      s.agentId === 'strat-trend-flush-rider'
+        ? nowTs - 60_000
+        : s.agentId === 'agent-onnx-ppo-v2'
+        ? nowTs - 600_000 // older than lastMutatedAt -> must block!
+        : undefined,
+  }));
+
+  const rawJson = JSON.stringify({
+    summary: 'Шортим пролив.',
+    allowedDirectionMode: 'SHORT_PREFERRED',
+    activeComboIds: [
+      'strat-bull-breakout-pro', // LONG_ONLY in SHORT_PREFERRED -> must be filtered out!
+      'strat-trend-flush-rider',
+      'agent-onnx-ppo-v2',
+    ],
+    mutations: [
+      { agentId: 'strat-bull-breakout-pro', reason: '0 trades', confidenceThresholdDelta: 0.02 },
+      { agentId: 'agent-onnx-ppo-v2', reason: 'stale trade', confidenceThresholdDelta: 0.02 },
+      { agentId: 'strat-trend-flush-rider', reason: 'fresh trade data', confidenceThresholdDelta: -0.01 },
+    ],
+  });
+
+  const parsed = parseAiConductorResponse(rawJson, perfList, baseSnap, {
+    modelUsed: 'test-model',
+    latencyMs: 120,
+    nowTs,
+  });
+  assert.ok(parsed);
+  assert.ok(!parsed.activeComboIds.includes('strat-bull-breakout-pro'));
+  assert.ok(parsed.activeComboIds.includes('strat-trend-flush-rider'));
+  assert.ok(parsed.activeComboIds.length >= 3);
+  assert.equal(parsed.mutations.length, 1);
+  assert.equal(parsed.mutations[0].agentId, 'strat-trend-flush-rider');
+});
+

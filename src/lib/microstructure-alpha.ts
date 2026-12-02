@@ -430,11 +430,12 @@ export function evaluateMetaLabelQualityGate(params: {
 
   // 2. MTF Alignment contribution
   const normMtf = Math.abs(mtfAlignmentScore) > 1.5 ? mtfAlignmentScore / 100 : mtfAlignmentScore;
-  logit += Math.max(-0.4, Math.min(0.4, normMtf * 0.45));
+  logit += Math.max(-0.4, Math.min(0.45, normMtf * 0.5));
 
   // 3. Dynamic OFI & VPIN toxicity check
   const ofiAlign = ofiNormalized * dir;
   if (ofiAlign >= 0.12) logit += 0.22;
+  else if (ofiAlign >= 0.05) logit += 0.1;
   else if (ofiAlign <= -0.25) logit -= 0.35;
 
   const famLower = strategyFamily.toLowerCase();

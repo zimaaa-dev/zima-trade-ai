@@ -420,6 +420,7 @@ import {
 import {
   createOkxInstrumentRegistry,
   ingestOkxSwapCatalogRows,
+  isOkxCryptoOrAllowedGoldRow,
   resolveInstrumentForOrder,
 } from './src/lib/okx-instrument-registry.ts';
 import {
@@ -3517,6 +3518,7 @@ const instrumentRules: Record<string, InstrumentRules> = {
 
 // Live OKX V5 SWAP instrument cache + strict verified registry (refreshed from /api/v5/public/instruments?instType=SWAP)
 const okxSwapInstrumentsCache: Record<string, OkxSwapInstrument> = { ...DEFAULT_OKX_SWAP_INSTRUMENTS };
+const okxSwapInstCategoryBySymbol: Record<string, string> = {};
 const okxInstrumentRegistry = createOkxInstrumentRegistry(DEFAULT_OKX_SWAP_INSTRUMENTS);
 let lastOkxInstrumentsFetchTs = 0;
 
@@ -3534,6 +3536,14 @@ async function refreshOkxSwapInstrumentsCache(force = false): Promise<boolean> {
         const instId = String(row.instId || '').toUpperCase();
         if (!instId.endsWith('-USDT-SWAP')) continue;
         const sym = fromOkxSwapInstId(instId);
+        const instCat = String(row.instCategory || '').trim();
+        if (instCat) {
+          okxSwapInstCategoryBySymbol[sym] = instCat;
+        }
+        if (!isOkxCryptoOrAllowedGoldRow(row, true)) {
+          delete okxSwapInstrumentsCache[sym];
+          continue;
+        }
         const ctVal = parseFloat(row.ctVal || '0');
         const lotSz = parseFloat(row.lotSz || '0');
         const minSz = parseFloat(row.minSz || '0');
@@ -4012,23 +4022,43 @@ function getRecentMacroHeadlineFromFeed(): { ts: number | null; title: string | 
 
 async function fetchRealOkxTickers(): Promise<any[]> {
   try {
+    if (!okxInstrumentRegistry.lastRefreshOk) {
+      await refreshOkxSwapInstrumentsCache(false).catch(() => {});
+    }
+    const goldAllowed = systemState.goldTradingEnabled !== false;
     const { ok, data, rttMs } = await fetchOkxPublicJson('/api/v5/market/tickers?instType=SWAP', 5000);
     if (ok && Array.isArray(data?.data)) {
       systemState.pings.okx = Math.min(200, Math.max(10, rttMs));
       const filtered = data.data
         .filter((t: any) => typeof t.instId === 'string' && t.instId.endsWith('-USDT-SWAP'))
+        .filter((t: any) => {
+          const sym = fromOkxSwapInstId(t.instId);
+          const instCat = okxSwapInstCategoryBySymbol[sym];
+          if (instCat) {
+            return isOkxCryptoOrAllowedGoldRow({ instId: t.instId, instCategory: instCat }, goldAllowed);
+          }
+          return true;
+        })
         .map((t: any) => {
           const sym = fromOkxSwapInstId(t.instId);
           const price = parseFloat(t.last || '0');
           const bid = parseFloat(t.bidPx || '0') || price;
           const ask = parseFloat(t.askPx || '0') || price;
           const open24h = parseFloat(t.open24h || '0') || price;
+          const high24h = parseFloat(t.high24h || '0');
+          const low24h = parseFloat(t.low24h || '0');
           // OKX volCcy24h on SWAP is in base coin; multiply by price for USDT turnover
           const volBase = parseFloat(t.volCcy24h || '0');
           const turnover = volBase * price;
           const spreadBps = bid > 0 ? ((ask - bid) / bid) * 10000 : 1.0;
           const priceChangePct = open24h > 0 ? Number((((price - open24h) / open24h) * 100).toFixed(2)) : 0;
           const absChange = Math.abs(priceChangePct);
+          // Scaled intraday ATR proxy from 24h High-Low range (prevents false LIQUIDATION_CHAOS spikes)
+          const rawAtrPct =
+            high24h > low24h && low24h > 0 && price > 0
+              ? ((high24h - low24h) / price) * 100 * 0.35
+              : absChange * 0.42 + 0.55;
+          const calibratedAtrPct = Number(Math.max(0.45, Math.min(8.5, rawAtrPct)).toFixed(2));
           const trendDirection = priceChangePct >= 1.0 ? 'BULLISH' : priceChangePct <= -1.0 ? 'BEARISH' : 'NEUTRAL';
           const isTrendHot = absChange >= 2.0 && turnover >= 2000000;
           const cachedFr = cachedOkxFunding[sym];
@@ -4037,7 +4067,7 @@ async function fetchRealOkxTickers(): Promise<any[]> {
             exchange: 'OKX',
             turnover24h: turnover,
             spreadBps: Number(Math.max(0.2, spreadBps).toFixed(1)),
-            atrPct: Number((absChange + 1.5).toFixed(1)),
+            atrPct: calibratedAtrPct,
             priceChangePct,
             trendDirection,
             isTrendHot,
@@ -4049,7 +4079,7 @@ async function fetchRealOkxTickers(): Promise<any[]> {
         })
         .filter(
           (t: any) =>
-            isEligibleDynamicCryptoSymbol(t.symbol, true) &&
+            isEligibleDynamicCryptoSymbol(t.symbol, goldAllowed) &&
             t.price > 0 &&
             t.turnover24h >= 1500000 &&
             t.spreadBps <= 35.0
@@ -4091,6 +4121,7 @@ async function fetchRealBybitTickers(): Promise<any[]> {
   }
 
   try {
+    const goldAllowed = systemState.goldTradingEnabled !== false;
     const { ok, data, rttMs } = await fetchBybitPublicJson('/v5/market/tickers?category=linear', 5000);
     if (ok && data) {
       systemState.pings.bybit = Math.min(150, Math.max(10, rttMs));
@@ -4098,13 +4129,21 @@ async function fetchRealBybitTickers(): Promise<any[]> {
       const filtered = list
         .filter((t: any) => t.symbol.endsWith('USDT'))
         .map((t: any) => {
+          const price = parseFloat(t.lastPrice || '0');
           const bid = parseFloat(t.bid1Price || '0');
           const ask = parseFloat(t.ask1Price || '0');
+          const high24h = parseFloat(t.highPrice24h || '0');
+          const low24h = parseFloat(t.lowPrice24h || '0');
           const turnover = parseFloat(t.turnover24h || '0');
           const spreadBps = bid > 0 ? ((ask - bid) / bid) * 10000 : 1.0;
           const rawPriceChange = parseFloat(t.price24hPcnt || '0');
           const priceChangePct = Number((rawPriceChange * 100).toFixed(2));
           const absChange = Math.abs(priceChangePct);
+          const rawAtrPct =
+            high24h > low24h && low24h > 0 && price > 0
+              ? ((high24h - low24h) / price) * 100 * 0.35
+              : absChange * 0.42 + 0.55;
+          const calibratedAtrPct = Number(Math.max(0.45, Math.min(8.5, rawAtrPct)).toFixed(2));
           const trendDirection = priceChangePct >= 1.0 ? 'BULLISH' : priceChangePct <= -1.0 ? 'BEARISH' : 'NEUTRAL';
           const isTrendHot = absChange >= 2.0 && turnover >= 2000000;
           return {
@@ -4112,19 +4151,19 @@ async function fetchRealBybitTickers(): Promise<any[]> {
             exchange: 'BYBIT',
             turnover24h: turnover,
             spreadBps: Number(spreadBps.toFixed(1)),
-            atrPct: Number((absChange + 1.5).toFixed(1)),
+            atrPct: calibratedAtrPct,
             priceChangePct,
             trendDirection,
             isTrendHot,
             status: isTrendHot ? 'TREND' : turnover >= 3000000 ? 'READY' : 'WARMING_UP',
-            price: parseFloat(t.lastPrice || '0'),
+            price,
             fundingRate: parseFloat(t.fundingRate || '0.0001'),
             nextFundingTime: parseInt(t.nextFundingTime || '0'),
           };
         })
         .filter(
           (t: any) =>
-            isEligibleDynamicCryptoSymbol(t.symbol, true) &&
+            isEligibleDynamicCryptoSymbol(t.symbol, goldAllowed) &&
             t.price > 0 &&
             t.turnover24h >= 1500000 &&
             t.spreadBps <= 35.0
@@ -5104,17 +5143,76 @@ async function executeRealOkxLiveEntry(params: {
             (systemState.makerExecutionStats.estimatedFeeSavedUsdt + estNotional * 0.0003).toFixed(4)
           );
           let algoId = (await fetchOkxPendingAlgoId(params.symbol)) || undefined;
+          let fallbackSlConfirmed = false;
+          const partialConv = convertBaseQtyToOkxContracts(makerPartialBaseQty, inst);
+          const partialContractsSz = partialConv.ok
+            ? partialConv.contractsSz
+            : String(makerFill.filledContracts || conv.contractsSz);
+          if (!algoId && params.slPrice && params.slPrice > 0) {
+            const slSide = params.side === 'LONG' ? 'sell' : 'buy';
+            const prec = params.priceDecimals ?? 4;
+            const standaloneSl = await executeOkxPrivateRequest({
+              method: 'POST',
+              requestPath: '/api/v5/trade/order-algo',
+              bodyObj: {
+                instId: toOkxSwapInstId(params.symbol),
+                tdMode: 'isolated',
+                side: slSide,
+                ordType: 'conditional',
+                sz: partialContractsSz,
+                reduceOnly: true,
+                slTriggerPx: Number(params.slPrice).toFixed(prec),
+                slOrdPx: '-1',
+                slTriggerPxType: 'mark',
+                ...(systemState.okxPosMode === 'long_short_mode'
+                  ? { posSide: params.side === 'LONG' ? 'long' : 'short' }
+                  : {}),
+              },
+            }).catch(() => ({ ok: false, data: null }));
+            const slItem = Array.isArray(standaloneSl.data) ? standaloneSl.data[0] : null;
+            if (standaloneSl.ok && slItem?.algoId) {
+              algoId = String(slItem.algoId);
+              fallbackSlConfirmed = true;
+            }
+          }
+          const protVerdict = evaluateProtectionSafety({
+            filledBaseQty: makerPartialBaseQty,
+            algoId: algoId || null,
+            fallbackSlOrderConfirmed: fallbackSlConfirmed,
+          });
+          if (protVerdict.blockFurtherRiskExpansion && !systemState.unverifiedProtectionSymbols.includes(params.symbol)) {
+            systemState.unverifiedProtectionSymbols.push(params.symbol);
+          }
+          const orderRec: ExchangeOrderRecord = {
+            clientOrderId: makerClOrdId,
+            exchangeOrderId: makerOrdId,
+            strategyId: params.strategyId || 'unknown',
+            virtualPortfolioId: params.virtualPortfolioId || params.strategyId || 'default',
+            symbol: params.symbol,
+            side: params.side,
+            requestedQty: conv.actualBaseQty,
+            filledQty: makerPartialBaseQty,
+            averageFillPrice: makerPartialAvgPx,
+            fee: makerPartialFee,
+            status: 'PARTIALLY_FILLED',
+            createdAt: createdTs,
+            updatedAt: Date.now(),
+            protectionAlgoId: algoId || null,
+            protectionVerified: protVerdict.protectionVerified,
+          };
+          systemState.exchangeOrders.unshift(orderRec);
+          if (systemState.exchangeOrders.length > 200) systemState.exchangeOrders.pop();
           return {
             attempted: true,
             ok: true,
             orderId: makerOrdId,
             clientOrderId: makerClOrdId,
             algoId,
-            contractsSz: String(makerFill.filledContracts || conv.contractsSz),
+            contractsSz: partialContractsSz,
             executedBaseQty: makerPartialBaseQty,
             averageFillPrice: makerPartialAvgPx,
             feeUsdt: makerPartialFee,
-            protectionVerified: Boolean(algoId),
+            protectionVerified: protVerdict.protectionVerified,
             filledAsMaker: true,
             executionModeUsed: 'POST_ONLY_MAKER',
             retMsg: 'OK (Partial Post-Only Maker)',
@@ -5270,35 +5368,70 @@ async function executeRealOkxLiveEntry(params: {
       : parsedFill.avgPx || makerPartialAvgPx || 0;
   const totalFeeUsdt = Number((makerPartialFee + parsedFill.feeUsdt).toFixed(6));
 
-  // 4. Verify protective Algo SL exists on OKX; if missing after fill, attempt one standalone conditional SL attach
+  // 4. Verify protective Algo SL exists on OKX; unify split-fill protection or attach standalone conditional SL if missing
   let algoId = (await fetchOkxPendingAlgoId(params.symbol)) || undefined;
   let fallbackSlConfirmed = false;
-  if (!algoId && params.slPrice && params.slPrice > 0) {
+  if ((makerPartialBaseQty > 0 || !algoId) && params.slPrice && params.slPrice > 0) {
+    if (makerPartialBaseQty > 0) {
+      await cancelAllOkxPendingAlgos(toOkxSwapInstId(params.symbol)).catch(() => 0);
+      algoId = undefined;
+    }
     const slSide = params.side === 'LONG' ? 'sell' : 'buy';
     const prec = params.priceDecimals ?? 4;
     const totalConv = convertBaseQtyToOkxContracts(finalExecutedBaseQty, inst);
-    const standaloneSl = await executeOkxPrivateRequest({
-      method: 'POST',
-      requestPath: '/api/v5/trade/order-algo',
-      bodyObj: {
-        instId: toOkxSwapInstId(params.symbol),
-        tdMode: 'isolated',
-        side: slSide,
-        ordType: 'conditional',
-        sz: totalConv.ok ? totalConv.contractsSz : conv.contractsSz,
-        reduceOnly: true,
-        slTriggerPx: Number(params.slPrice).toFixed(prec),
-        slOrdPx: '-1',
-        slTriggerPxType: 'mark',
-        ...(systemState.okxPosMode === 'long_short_mode'
-          ? { posSide: params.side === 'LONG' ? 'long' : 'short' }
-          : {}),
-      },
-    }).catch(() => ({ ok: false, data: null }));
-    const slItem = Array.isArray(standaloneSl.data) ? standaloneSl.data[0] : null;
-    if (standaloneSl.ok && slItem?.algoId) {
-      algoId = String(slItem.algoId);
+    const totalSz = totalConv.ok ? totalConv.contractsSz : conv.contractsSz;
+    const hasTp = Boolean(params.tpPrice && params.tpPrice > 0);
+    const unifiedProto = hasTp
+      ? await executeOkxPrivateRequest({
+          method: 'POST',
+          requestPath: '/api/v5/trade/order-algo',
+          bodyObj: {
+            instId: toOkxSwapInstId(params.symbol),
+            tdMode: 'isolated',
+            side: slSide,
+            ordType: 'oco',
+            sz: totalSz,
+            reduceOnly: true,
+            slTriggerPx: Number(params.slPrice).toFixed(prec),
+            slOrdPx: '-1',
+            slTriggerPxType: 'mark',
+            tpTriggerPx: Number(params.tpPrice).toFixed(prec),
+            tpOrdPx: '-1',
+            tpTriggerPxType: 'mark',
+            ...(systemState.okxPosMode === 'long_short_mode'
+              ? { posSide: params.side === 'LONG' ? 'long' : 'short' }
+              : {}),
+          },
+        }).catch(() => ({ ok: false, data: null }))
+      : null;
+    const ocoItem = unifiedProto && Array.isArray(unifiedProto.data) ? unifiedProto.data[0] : null;
+    if (unifiedProto?.ok && ocoItem?.algoId) {
+      algoId = String(ocoItem.algoId);
       fallbackSlConfirmed = true;
+    } else {
+      const standaloneSl = await executeOkxPrivateRequest({
+        method: 'POST',
+        requestPath: '/api/v5/trade/order-algo',
+        bodyObj: {
+          instId: toOkxSwapInstId(params.symbol),
+          tdMode: 'isolated',
+          side: slSide,
+          ordType: 'conditional',
+          sz: totalSz,
+          reduceOnly: true,
+          slTriggerPx: Number(params.slPrice).toFixed(prec),
+          slOrdPx: '-1',
+          slTriggerPxType: 'mark',
+          ...(systemState.okxPosMode === 'long_short_mode'
+            ? { posSide: params.side === 'LONG' ? 'long' : 'short' }
+            : {}),
+        },
+      }).catch(() => ({ ok: false, data: null }));
+      const slItem = Array.isArray(standaloneSl.data) ? standaloneSl.data[0] : null;
+      if (standaloneSl.ok && slItem?.algoId) {
+        algoId = String(slItem.algoId);
+        fallbackSlConfirmed = true;
+      }
     }
   }
 
@@ -7733,6 +7866,31 @@ function addBotLog(entry: {
   }
 }
 
+const riskGuardLogCooldownMap = new Map<string, number>();
+function addThrottledRiskGuardLog(
+  cooldownKey: string,
+  entry: {
+    botId: string;
+    botName: string;
+    symbol: string;
+    side?: 'LONG' | 'SHORT';
+    price?: number;
+    message: string;
+    rttMs: number;
+  },
+  cooldownMs = 180_000
+) {
+  const now = Date.now();
+  const lastTs = riskGuardLogCooldownMap.get(cooldownKey) || 0;
+  if (now - lastTs < cooldownMs) return;
+  riskGuardLogCooldownMap.set(cooldownKey, now);
+  if (riskGuardLogCooldownMap.size > 400) {
+    const firstKey = riskGuardLogCooldownMap.keys().next().value;
+    if (firstKey) riskGuardLogCooldownMap.delete(firstKey);
+  }
+  addBotLog({ ...entry, action: 'RISK_GUARD' });
+}
+
 let tournamentScanCursor = 0;
 
 // Strict Institutional Top-20 Crypto Majors Whitelist (Passivbot / Freqtrade NFI Standard)
@@ -7943,10 +8101,10 @@ async function runShadowAlphaLabCycle(ctx: {
       currentSlPrice: spos.slPrice,
       previousPeakPrice: spos.peakPrice || spos.entryPrice,
       priceDecimals,
-      breakEvenActivationPct: 0.85,
-      activationPct: 1.75,
-      feeBufferPct: 0.20,
-      lockFraction: 0.50,
+      breakEvenActivationPct: 1.15,
+      activationPct: 1.85,
+      feeBufferPct: 0.22,
+      lockFraction: 0.58,
     });
     spos.peakPrice = trailUpdate.newPeakPrice;
     if (trailUpdate.updated) {
@@ -7955,7 +8113,7 @@ async function runShadowAlphaLabCycle(ctx: {
 
     const slHit = spos.side === 'LONG' ? livePrice <= spos.slPrice : livePrice >= spos.slPrice;
     const tpHit = spos.side === 'LONG' ? livePrice >= spos.tpPrice : livePrice <= spos.tpPrice;
-    const timeExpired = nowTs - (Number(spos.openedAt) || nowTs) >= 6 * 60 * 60_000;
+    const timeExpired = nowTs - (Number(spos.openedAt) || nowTs) >= 8 * 60 * 60_000;
 
     if (slHit || tpHit || timeExpired) {
       const dirSign = spos.side === 'LONG' ? 1 : -1;
@@ -8412,8 +8570,14 @@ async function runBotEngineCycle() {
       cvdDeltaPct: cycleBtcTaker.cvdDeltaPct,
       takerBuyRatio: cycleBtcTaker.takerBuyRatio,
     });
+    const rawAuditAtr = cachedMarketTrendAudit?.avgAtrPct;
+    const btcAtr = cycleBtcFeatures.atrPct || 1.6;
+    const cycleQuantAtr =
+      typeof rawAuditAtr === 'number' && rawAuditAtr > 0
+        ? Number((btcAtr * 0.45 + Math.min(rawAuditAtr, 6.5) * 0.55).toFixed(2))
+        : btcAtr;
     const cycleQuantRegime = classifyQuantMarketRegime({
-      avgAtrPct: cachedMarketTrendAudit?.avgAtrPct || cycleBtcFeatures.atrPct || 2.2,
+      avgAtrPct: cycleQuantAtr,
       btcEmaTrendBps,
       avgSpreadBps: cycleBtcFeatures.spreadBps || 2.0,
       vpin: cycleBtcVpin.vpin,
@@ -8483,8 +8647,8 @@ async function runBotEngineCycle() {
         pos.unrealizedPnl = Number((diff * pos.qty).toFixed(2));
 
         // 2a. Two-Stage Breakeven & Trailing Stop Protection:
-        // Stage 1 (+0.85% spot): moves SL to fee-safe BE (+0.20%), protecting +3.4% ROE winners from turning into full -1.5% SL.
-        // Stage 2 (+1.75% spot): trails 50% of peak wave up toward TP (+2.4%..+3.1%).
+        // Stage 1 (+1.15% spot): moves SL to fee-safe BE (+0.22%), letting impulse waves breathe past +0.85% noise.
+        // Stage 2 (+1.85% spot): trails 58% of peak wave up toward TP (+2.4%..+3.25%).
         const trailUpdate = computeTrailingStopPrice({
           side: pos.side,
           entryPrice: pos.entryVwap,
@@ -8492,10 +8656,10 @@ async function runBotEngineCycle() {
           currentSlPrice: pos.slPrice,
           previousPeakPrice: pos.peakPrice,
           priceDecimals,
-          breakEvenActivationPct: 0.85,
-          activationPct: 1.75,
-          feeBufferPct: 0.20,
-          lockFraction: 0.50,
+          breakEvenActivationPct: 1.15,
+          activationPct: 1.85,
+          feeBufferPct: 0.22,
+          lockFraction: 0.58,
         });
         pos.peakPrice = trailUpdate.newPeakPrice;
         pos.isBreakEven = Boolean(pos.isBreakEven || trailUpdate.isBreakEven);
@@ -8606,7 +8770,7 @@ async function runBotEngineCycle() {
 
         // 2d. Trend-Grid Time-Decayed ROI + Live RSI/OBI Exhaustion Profit-Lock (`EXIT_SIGNAL`)
         let liveExitFeatures: { obi: number; rsi14: number; momentumSignal: number } | undefined;
-        if (pos.entryVwap > 0 && diff / pos.entryVwap >= 0.0045) {
+        if (pos.entryVwap > 0 && diff / pos.entryVwap >= 0.0155) {
           const [exitBook, exitKlines] = await Promise.all([
             fetchRealBybitOrderbook(pos.symbol).catch(() => ({ bids: [], asks: [] } as any)),
             fetchRealBybitKlines(pos.symbol, '15', 30).catch(() => []),
@@ -8635,12 +8799,15 @@ async function runBotEngineCycle() {
           isBreakEven: pos.isBreakEven,
           openedAt: pos.openedAt || Date.now(),
           liveFeatures: liveExitFeatures,
+          minExitSignalNetProfitRatio: 0.0145,
+          rsiExitThresholdLong: 73,
+          rsiExitThresholdShort: 27,
           roiTable: {
-            0: 0.029,
-            120: 0.023,
-            240: 0.018,
-            480: 0.013,
-            720: 0.009,
+            0: 0.032,
+            180: 0.026,
+            360: 0.021,
+            720: 0.016,
+            1080: 0.012,
           },
         });
 
@@ -9277,6 +9444,11 @@ async function runBotEngineCycle() {
         const activePolicyMode =
           systemState.currentAiConductorDecision?.allowedDirectionMode ||
           resolveDefaultDirectionModeForEvent(activePrimaryEvent);
+        lastSyncedMarketEvent = {
+          primaryEvent: activePrimaryEvent,
+          allowedDirectionMode: activePolicyMode,
+          updatedAt: nowCycleTs,
+        };
         const aiBlockedSymbols = systemState.currentAiConductorDecision?.blockedSymbols || [];
 
         type CandidateTuple = {
@@ -9398,10 +9570,9 @@ async function runBotEngineCycle() {
             else systemState.policyStats.blockedByRules += 1;
             systemState.policyStats.lastBlockedReason = `${side} ${cand.symbol}: ${policyVerdict.reason || 'policy veto'}`.slice(0, 180);
             systemState.policyStats.lastBlockedAt = nowCycleTs;
-            addBotLog({
+            addThrottledRiskGuardLog(`policy:${actingBot.agentId}:${cand.symbol}:${side}`, {
               botId: actingBot.agentId,
               botName: actingBot.name,
-              action: 'RISK_GUARD',
               symbol: cand.symbol,
               side,
               price: cand.bestBid,
@@ -9424,10 +9595,9 @@ async function runBotEngineCycle() {
             aiAllowedDirectionMode: activePolicyMode,
           });
           if (!liveBtcVeto.allowed) {
-            addBotLog({
+            addThrottledRiskGuardLog(`btc_veto:${actingBot.agentId}:${cand.symbol}:${side}`, {
               botId: actingBot.agentId,
               botName: actingBot.name,
-              action: 'RISK_GUARD',
               symbol: cand.symbol,
               side,
               price: cand.bestBid,
@@ -9442,10 +9612,9 @@ async function runBotEngineCycle() {
             side === 'LONG' &&
             (btcLiveImpulse.maxDownImpulsePct <= -0.45 || nowCycleTs < (systemState.btcDumpLongPauseUntilTs || 0))
           ) {
-            addBotLog({
+            addThrottledRiskGuardLog(`btc_dump:${actingBot.agentId}:${cand.symbol}`, {
               botId: actingBot.agentId,
               botName: actingBot.name,
-              action: 'RISK_GUARD',
               symbol: cand.symbol,
               side,
               price: cand.bestBid,
@@ -9463,10 +9632,9 @@ async function runBotEngineCycle() {
             minSinceTs: systemState.lastUnblockedAt || 0,
           });
           if (!streakGuard.allowed) {
-            addBotLog({
+            addThrottledRiskGuardLog(`streak:${actingBot.agentId}:${cand.symbol}:${side}`, {
               botId: actingBot.agentId,
               botName: actingBot.name,
-              action: 'RISK_GUARD',
               symbol: cand.symbol,
               side,
               price: cand.bestBid,
@@ -9476,10 +9644,13 @@ async function runBotEngineCycle() {
             continue;
           }
 
-          const dynamicSameDirLimit = Math.min(
-            1,
-            resolveCorrelationCapBySlots(maxAllowedOpenPositions, sessionRisk.isNightSession)
-          );
+          const allowDualTrendDay =
+            maxAllowedOpenPositions >= 2 &&
+            !sessionRisk.isNightSession &&
+            cycleDdCtrl.level === 'NORMAL';
+          const dynamicSameDirLimit = allowDualTrendDay
+            ? 2
+            : resolveCorrelationCapBySlots(maxAllowedOpenPositions, sessionRisk.isNightSession);
           const corrCap = evaluateSameDirectionCorrelationCap({
             symbol: cand.symbol,
             side,
@@ -9487,10 +9658,9 @@ async function runBotEngineCycle() {
             maxSameDirectionCrypto: dynamicSameDirLimit,
           });
           if (!corrCap.allowed) {
-            addBotLog({
+            addThrottledRiskGuardLog(`corr:${actingBot.agentId}:${cand.symbol}:${side}`, {
               botId: actingBot.agentId,
               botName: actingBot.name,
-              action: 'RISK_GUARD',
               symbol: cand.symbol,
               side,
               price: cand.bestBid,
@@ -9504,10 +9674,9 @@ async function runBotEngineCycle() {
             (p) => p.symbol === cand.symbol && p.side !== side
           );
           if (conflictingPos) {
-            addBotLog({
+            addThrottledRiskGuardLog(`hedge:${actingBot.agentId}:${cand.symbol}:${side}`, {
               botId: actingBot.agentId,
               botName: actingBot.name,
-              action: 'RISK_GUARD',
               symbol: cand.symbol,
               side,
               price: cand.bestBid,
@@ -9560,10 +9729,9 @@ async function runBotEngineCycle() {
             maxSpreadPct: effectiveBotSession.maxSpreadBpsLimit / 10000,
           });
           if (!guards.passed) {
-            addBotLog({
+            addThrottledRiskGuardLog(`mkt_guard:${actingBot.agentId}:${cand.symbol}:${side}`, {
               botId: actingBot.agentId,
               botName: actingBot.name,
-              action: 'RISK_GUARD',
               symbol: cand.symbol,
               side,
               price: cand.bestBid,
@@ -9583,10 +9751,9 @@ async function runBotEngineCycle() {
               crowdGuardEnabled: true,
             });
             if (!crowdCheck.allowed) {
-              addBotLog({
+              addThrottledRiskGuardLog(`crowd:${actingBot.agentId}:${cand.symbol}:${side}`, {
                 botId: actingBot.agentId,
                 botName: actingBot.name,
-                action: 'RISK_GUARD',
                 symbol: cand.symbol,
                 side,
                 price: cand.bestBid,
@@ -9625,10 +9792,9 @@ async function runBotEngineCycle() {
             hasDirectChannelSignal: hasDirectCandSignal,
           });
           if (!oiCvdVerdict.allowed) {
-            addBotLog({
+            addThrottledRiskGuardLog(`oicvd:${actingBot.agentId}:${cand.symbol}:${side}`, {
               botId: actingBot.agentId,
               botName: actingBot.name,
-              action: 'RISK_GUARD',
               symbol: cand.symbol,
               side,
               price: cand.bestBid,
@@ -9638,8 +9804,11 @@ async function runBotEngineCycle() {
             continue;
           }
 
-          // 6. Stage 4 Multi-Timeframe (1m-1D) Validation (called only after fast & derivatives checks clear)
-          const candMtf = await buildSymbolMtfContext(cand.symbol, cand.klines).catch(() => null);
+          // 6. Stage 4 Multi-Timeframe (1m-1D) Validation with 4.5s hard timeout guard
+          const candMtf = await Promise.race([
+            buildSymbolMtfContext(cand.symbol, cand.klines).catch(() => null),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 4500)),
+          ]);
           const isMeanRevStrategy =
             String(actingBot.strategyFamily || '').toLowerCase().includes('mean') ||
             actingBot.agentId.includes('reverter') ||
@@ -9661,10 +9830,9 @@ async function runBotEngineCycle() {
                 reason: mtfGate.reason || 'Конфликт MTF контекста 1m–1D',
                 actionTaken: 'SKIP_CANDIDATE',
               });
-              addBotLog({
+              addThrottledRiskGuardLog(`mtf:${actingBot.agentId}:${cand.symbol}:${side}`, {
                 botId: actingBot.agentId,
                 botName: actingBot.name,
-                action: 'RISK_GUARD',
                 symbol: cand.symbol,
                 side,
                 price: cand.bestBid,
@@ -9711,10 +9879,9 @@ async function runBotEngineCycle() {
             systemState.metaFilterStats.rejectedCount += 1;
             systemState.metaFilterStats.lastRejectReason =
               `${side} ${cand.symbol}: ${metaVerdict.reason || 'Meta-Filter reject'}`.slice(0, 180);
-            addBotLog({
+            addThrottledRiskGuardLog(`meta:${actingBot.agentId}:${cand.symbol}:${side}`, {
               botId: actingBot.agentId,
               botName: actingBot.name,
-              action: 'RISK_GUARD',
               symbol: cand.symbol,
               side,
               price: cand.bestBid,
@@ -10289,6 +10456,14 @@ async function runBotEngineCycle() {
 app.get('/api/bots/state', (_req: Request, res: Response) => {
   const conductor = systemState.currentAiConductorDecision;
   const liveNews = computeLiveNewsContext(Date.now());
+  const syncedPrimaryEvent: MarketEventKey =
+    (lastSyncedMarketEvent && Date.now() - lastSyncedMarketEvent.updatedAt < 5 * 60 * 1000
+      ? lastSyncedMarketEvent.primaryEvent
+      : conductor?.primaryEvent) || 'LOW_VOL_RANGE';
+  const syncedDirectionMode: AiAllowedDirectionMode =
+    conductor && conductor.primaryEvent === syncedPrimaryEvent && conductor.allowedDirectionMode
+      ? conductor.allowedDirectionMode
+      : resolveDefaultDirectionModeForEvent(syncedPrimaryEvent);
   res.json({
     isRunning: systemState.botTradingEnabled && !systemState.isKillSwitchActive,
     mode: systemState.mode,
@@ -10300,10 +10475,8 @@ app.get('/api/bots/state', (_req: Request, res: Response) => {
     policyStats: systemState.policyStats,
     recalibrationStats: computeRecalibrationStats(),
     aiPolicySummary: {
-      primaryEvent: conductor?.primaryEvent || 'LOW_VOL_RANGE',
-      allowedDirectionMode:
-        conductor?.allowedDirectionMode ||
-        resolveDefaultDirectionModeForEvent(conductor?.primaryEvent || 'LOW_VOL_RANGE'),
+      primaryEvent: syncedPrimaryEvent,
+      allowedDirectionMode: syncedDirectionMode,
       blockedSymbols: conductor?.blockedSymbols || [],
       marketNewsScore: liveNews.marketNewsScore,
       freshCount6h: liveNews.freshCount6h,
@@ -10480,6 +10653,11 @@ let lastRetrainingAlertTs = 0;
 let lastNotifiedRegimeTitle = '';
 let cachedMarketTrendAudit: MarketTrendAuditResult | null = null;
 let lastTrendAuditTs = 0;
+let lastSyncedMarketEvent: {
+  primaryEvent: MarketEventKey;
+  allowedDirectionMode: AiAllowedDirectionMode;
+  updatedAt: number;
+} | null = null;
 
 export interface MarketTrendMover {
   symbol: string;
@@ -10749,6 +10927,17 @@ async function computeLiveMarketSnapshotForAi(
     newsSentimentBias: liveNewsCtx.marketNewsScore,
   });
 
+  const conductorMatch: AiAllowedDirectionMode =
+    systemState.currentAiConductorDecision?.primaryEvent === eventDet.primaryEvent &&
+    systemState.currentAiConductorDecision.allowedDirectionMode
+      ? systemState.currentAiConductorDecision.allowedDirectionMode
+      : resolveDefaultDirectionModeForEvent(eventDet.primaryEvent);
+  lastSyncedMarketEvent = {
+    primaryEvent: eventDet.primaryEvent,
+    allowedDirectionMode: conductorMatch,
+    updatedAt: Date.now(),
+  };
+
   const workingCapitalUsdt = Math.max(1, Number((systemState.capitalUsdt + systemState.totalRealizedPnlUsdt).toFixed(2)));
 
   return {
@@ -10851,7 +11040,16 @@ function buildAiConductorStatusPayload(snapshotOverride?: MarketSnapshotForAi): 
   history: AiConductorDecision[];
 } {
   const latest = systemState.currentAiConductorDecision || null;
-  const currentEvent = snapshotOverride?.primaryEvent || latest?.primaryEvent || 'LOW_VOL_RANGE';
+  const currentEvent =
+    snapshotOverride?.primaryEvent ||
+    (lastSyncedMarketEvent && Date.now() - lastSyncedMarketEvent.updatedAt < 5 * 60 * 1000
+      ? lastSyncedMarketEvent.primaryEvent
+      : latest?.primaryEvent) ||
+    'LOW_VOL_RANGE';
+  const resolvedDirectionMode: AiAllowedDirectionMode =
+    latest && latest.primaryEvent === currentEvent && latest.allowedDirectionMode
+      ? latest.allowedDirectionMode
+      : resolveDefaultDirectionModeForEvent(currentEvent);
   const activeComboIds = systemState.agents
     .filter((a) => a.isEnabled !== false)
     .map((a) => a.agentId);
@@ -10864,11 +11062,10 @@ function buildAiConductorStatusPayload(snapshotOverride?: MarketSnapshotForAi): 
     currentEvent,
     currentEventLabelRu:
       snapshotOverride?.eventLabelRu ||
-      latest?.eventLabelRu ||
+      (latest?.primaryEvent === currentEvent ? latest?.eventLabelRu : undefined) ||
       EVENT_LABELS_RU[currentEvent],
     secondaryEvents: snapshotOverride?.secondaryEvents || [],
-    allowedDirectionMode:
-      latest?.allowedDirectionMode || resolveDefaultDirectionModeForEvent(currentEvent),
+    allowedDirectionMode: resolvedDirectionMode,
     blockedSymbols: Array.isArray(latest?.blockedSymbols) ? latest.blockedSymbols : [],
     newsContext: {
       marketNewsScore: liveNews.marketNewsScore,
@@ -10984,12 +11181,29 @@ export async function runAiConductorCycle(options?: {
         actionTaken: 'FALLBACK_CONSERVATIVE_RULE',
       });
     }
+    const perfByAgentId = new Map(strategiesPerf.map((s) => [s.agentId, s]));
+    if (Array.isArray(decision.mutations) && decision.mutations.length > 0) {
+      decision.mutations = decision.mutations.filter((m) => {
+        const sp = perfByAgentId.get(m.agentId);
+        if (!sp || sp.tradesCount <= 0) return false;
+        if (typeof sp.lastMutatedAt === 'number' && sp.lastMutatedAt > 0) {
+          return typeof sp.latestTradeClosedAt === 'number' && sp.latestTradeClosedAt > sp.lastMutatedAt;
+        }
+        return true;
+      });
+    }
     const liveManageableAgents = systemState.agents.filter((a) => a.mode !== 'SHADOW');
     const applied = contractValidation.valid
       ? applyConductorDecisionToAgents(liveManageableAgents, decision)
       : { mutatedIds: [] as string[] };
     systemState.lastAiConductorRunAt = decision.timestamp;
     systemState.currentAiConductorDecision = decision;
+    lastSyncedMarketEvent = {
+      primaryEvent: decision.primaryEvent,
+      allowedDirectionMode:
+        decision.allowedDirectionMode || resolveDefaultDirectionModeForEvent(decision.primaryEvent),
+      updatedAt: decision.timestamp,
+    };
     systemState.aiConductorHistory = [decision, ...(systemState.aiConductorHistory || [])].slice(0, 24);
 
     const botConductorLabel =
