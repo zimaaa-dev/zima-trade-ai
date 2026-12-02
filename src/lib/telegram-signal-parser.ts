@@ -4,7 +4,7 @@
  * Specifically engineered to parse both:
  * 1. Structured VIP/quant signals (e.g. `#BTCUSDT LONG Entry: 74500 | SL: 73400 | TP1: 76800`)
  * 2. Natural-language Russian & English trader commentary channels such as `https://t.me/ne_investor`,
- *    `@WatcherGuru`, and `@WuBlockchain` — while strictly filtering out non-trading/lifestyle/promo posts.
+ *    `@WatcherGuru`, and `@wublockchainenglish` — while strictly filtering out non-trading/lifestyle/promo posts.
  */
 
 export interface ParsedTelegramPostSignal {
@@ -52,28 +52,35 @@ const WHITELISTED_SYMBOLS = new Set<string>([
   'XAUUSDT',
 ]);
 
-const SYMBOL_PATTERNS: Array<[RegExp, string]> = [
-  [/(\$BTC\b|#BTC\b|\bBTCUSDT\b|\bBTC\b|\bBITCOIN\b|БИТКОИН|БИТКА|БИТКУ|БИТОК)/i, 'BTCUSDT'],
-  [/(\$ETH\b|#ETH\b|\bETHUSDT\b|\bETH\b|\bETHEREUM\b|ЭФИР)/i, 'ETHUSDT'],
-  [/(\$SOL\b|#SOL\b|\bSOLUSDT\b|\bSOLANA\b|\bSOL\b|СОЛАН)/i, 'SOLUSDT'],
-  [/(\$XRP\b|#XRP\b|\bXRPUSDT\b|\bXRP\b|\bRIPPLE\b|РИПЛ)/i, 'XRPUSDT'],
-  [/(\$BNB\b|#BNB\b|\bBNBUSDT\b|\bBNB\b)/i, 'BNBUSDT'],
-  [/(\$DOGE\b|#DOGE\b|\bDOGEUSDT\b|\bDOGECOIN\b|\bDOGE\b|ДОГИ)/i, 'DOGEUSDT'],
-  [/(\$TON\b|#TON\b|\bTONUSDT\b|\bTONCOIN\b|\bTON\b)/i, 'TONUSDT'],
-  [/(\$SUI\b|#SUI\b|\bSUIUSDT\b|\bSUI\b)/i, 'SUIUSDT'],
-  [/(\$NEAR\b|#NEAR\b|\bNEARUSDT\b|\bNEAR\b)/i, 'NEARUSDT'],
-  [/(\$AVAX\b|#AVAX\b|\bAVAXUSDT\b|\bAVALANCHE\b|\bAVAX\b)/i, 'AVAXUSDT'],
-  [/(\$ADA\b|#ADA\b|\bADAUSDT\b|\bCARDANO\b|\bADA\b)/i, 'ADAUSDT'],
-  [/(\$LINK\b|#LINK\b|\bLINKUSDT\b|\bCHAINLINK\b|\bLINK\b)/i, 'LINKUSDT'],
-  [/(\$DOT\b|#DOT\b|\bDOTUSDT\b|\bPOLKADOT\b|\bDOT\b)/i, 'DOTUSDT'],
-  [/(\$LTC\b|#LTC\b|\bLTCUSDT\b|\bLITECOIN\b|\bLTC\b)/i, 'LTCUSDT'],
-  [/(\$BCH\b|#BCH\b|\bBCHUSDT\b|\bBCH\b)/i, 'BCHUSDT'],
-  [/(\$UNI\b|#UNI\b|\bUNIUSDT\b|\bUNISWAP\b|\bUNI\b)/i, 'UNIUSDT'],
-  [/(\$AAVE\b|#AAVE\b|\bAAVEUSDT\b|\bAAVE\b)/i, 'AAVEUSDT'],
-  [/(\$APT\b|#APT\b|\bAPTUSDT\b|\bAPTOS\b|\bAPT\b)/i, 'APTUSDT'],
-  [/(\$ARB\b|#ARB\b|\bARBUSDT\b|\bARBITRUM\b|\bARB\b)/i, 'ARBUSDT'],
-  [/(\$OP\b|#OP\b|\bOPUSDT\b|\bOPTIMISM\b)/i, 'OPUSDT'],
-  [/(\$XAU\b|#XAU\b|\bXAUUSDT\b|\bXAUTUSDT\b|\bXAUT\b|\bXAU\b|\bGOLD\b|ЗОЛОТ)/i, 'XAUUSDT'],
+interface SymbolMatchRule {
+  symbol: string;
+  anyCase: RegExp;
+  exactUpper?: RegExp;
+  ambiguousEnglishWord?: boolean;
+}
+
+const SYMBOL_RULES: SymbolMatchRule[] = [
+  { symbol: 'BTCUSDT', anyCase: /(\$BTC\b|#BTC\b|\bBTCUSDT\b|\bBITCOIN\b|БИТКОИН|БИТКА|БИТКУ|БИТОК)/i, exactUpper: /\b(?:BTC|BTCUSDT)\b/ },
+  { symbol: 'ETHUSDT', anyCase: /(\$ETH\b|#ETH\b|\bETHUSDT\b|\bETHEREUM\b|ЭФИР)/i, exactUpper: /\b(?:ETH|ETHUSDT)\b/ },
+  { symbol: 'SOLUSDT', anyCase: /(\$SOL\b|#SOL\b|\bSOLUSDT\b|\bSOLANA\b|СОЛАН)/i, exactUpper: /\b(?:SOL|SOLUSDT)\b/ },
+  { symbol: 'XRPUSDT', anyCase: /(\$XRP\b|#XRP\b|\bXRPUSDT\b|\bRIPPLE\b|РИПЛ)/i, exactUpper: /\b(?:XRP|XRPUSDT)\b/ },
+  { symbol: 'BNBUSDT', anyCase: /(\$BNB\b|#BNB\b|\bBNBUSDT\b)/i, exactUpper: /\b(?:BNB|BNBUSDT)\b/ },
+  { symbol: 'DOGEUSDT', anyCase: /(\$DOGE\b|#DOGE\b|\bDOGEUSDT\b|\bDOGECOIN\b|ДОГИ)/i, exactUpper: /\b(?:DOGE|DOGEUSDT)\b/ },
+  { symbol: 'TONUSDT', anyCase: /(\$TON\b|#TON\b|\bTONUSDT\b|\bTONCOIN\b)/i, exactUpper: /\b(?:TON|TONUSDT)\b/, ambiguousEnglishWord: true },
+  { symbol: 'SUIUSDT', anyCase: /(\$SUI\b|#SUI\b|\bSUIUSDT\b)/i, exactUpper: /\b(?:SUI|SUIUSDT)\b/ },
+  { symbol: 'NEARUSDT', anyCase: /(\$NEAR\b|#NEAR\b|\bNEARUSDT\b)/i, exactUpper: /\b(?:NEAR|NEARUSDT)\b/, ambiguousEnglishWord: true },
+  { symbol: 'AVAXUSDT', anyCase: /(\$AVAX\b|#AVAX\b|\bAVAXUSDT\b|\bAVALANCHE\b)/i, exactUpper: /\b(?:AVAX|AVAXUSDT)\b/ },
+  { symbol: 'ADAUSDT', anyCase: /(\$ADA\b|#ADA\b|\bADAUSDT\b|\bCARDANO\b)/i, exactUpper: /\b(?:ADA|ADAUSDT)\b/ },
+  { symbol: 'LINKUSDT', anyCase: /(\$LINK\b|#LINK\b|\bLINKUSDT\b|\bCHAINLINK\b)/i, exactUpper: /\b(?:LINK|LINKUSDT)\b/, ambiguousEnglishWord: true },
+  { symbol: 'DOTUSDT', anyCase: /(\$DOT\b|#DOT\b|\bDOTUSDT\b|\bPOLKADOT\b)/i, exactUpper: /\b(?:DOT|DOTUSDT)\b/, ambiguousEnglishWord: true },
+  { symbol: 'LTCUSDT', anyCase: /(\$LTC\b|#LTC\b|\bLTCUSDT\b|\bLITECOIN\b)/i, exactUpper: /\b(?:LTC|LTCUSDT)\b/ },
+  { symbol: 'BCHUSDT', anyCase: /(\$BCH\b|#BCH\b|\bBCHUSDT\b)/i, exactUpper: /\b(?:BCH|BCHUSDT)\b/ },
+  { symbol: 'UNIUSDT', anyCase: /(\$UNI\b|#UNI\b|\bUNIUSDT\b|\bUNISWAP\b)/i, exactUpper: /\b(?:UNI|UNIUSDT)\b/, ambiguousEnglishWord: true },
+  { symbol: 'AAVEUSDT', anyCase: /(\$AAVE\b|#AAVE\b|\bAAVEUSDT\b)/i, exactUpper: /\b(?:AAVE|AAVEUSDT)\b/ },
+  { symbol: 'APTUSDT', anyCase: /(\$APT\b|#APT\b|\bAPTUSDT\b|\bAPTOS\b)/i, exactUpper: /\b(?:APT|APTUSDT)\b/, ambiguousEnglishWord: true },
+  { symbol: 'ARBUSDT', anyCase: /(\$ARB\b|#ARB\b|\bARBUSDT\b|\bARBITRUM\b)/i, exactUpper: /\b(?:ARB|ARBUSDT)\b/ },
+  { symbol: 'OPUSDT', anyCase: /(\$OP\b|#OP\b|\bOPUSDT\b)/i, exactUpper: /\b(?:OP|OPUSDT|Optimism)\b/, ambiguousEnglishWord: true },
+  { symbol: 'XAUUSDT', anyCase: /(\$XAU\b|#XAU\b|\bXAUUSDT\b|\bXAUTUSDT\b|\bGOLD\b|ЗОЛОТ)/i, exactUpper: /\b(?:XAU|XAUT)\b/ },
 ];
 
 /**
@@ -105,7 +112,7 @@ const BULLISH_RULES: Array<{ pattern: RegExp; weight: number; label: string }> =
   { pattern: /\b(long|buy)\b/i, weight: 2.2, label: 'LONG/BUY' },
   { pattern: /(отличная точка входа|хорошая точка входа|хорошая точка зайти|хорошая точка для входа)/i, weight: 2.8, label: 'точка входа (LONG)' },
   { pattern: /(точка зайти в бот|зайти в бот по)/i, weight: 2.2, label: 'вход в позицию' },
-  { pattern: /(взял лонг|открыл лонг|заходил в лонг|зашел в лонг|держим лонг|выставил лонг)/i, weight: 2.8, label: 'открыт лонг' },
+  { pattern: /((?:взял|открыл|открыть|заходил\s+в|зашел\s+в|держим|выставил|можно\s+открыть|пора\s+открыть|присматриваюсь\s+к)\s+лонг(?:и|а|ов)?|(?:открываем|беру|ищу|можно)\s+лонги\s+по\s+\$?[a-zа-я0-9]{2,10}|лонги\s+по\s+\$[a-z0-9]{2,10})/i, weight: 2.8, label: 'открыт лонг' },
   { pattern: /(лонги в приоритете|приоритет лонговый|приоритет на лонг)/i, weight: 2.8, label: 'приоритет лонг' },
   { pattern: /(кол на|спасибо за твой кол)/i, weight: 1.8, label: 'кол на актив' },
   { pattern: /(рынок снова в рост|ожидаем рост|продолжает рост|выкуп лимитной|крупный выкуп|приток в спотовые)/i, weight: 2.0, label: 'импульс роста' },
@@ -119,10 +126,11 @@ const BULLISH_RULES: Array<{ pattern: RegExp; weight: number; label: string }> =
  */
 const BEARISH_RULES: Array<{ pattern: RegExp; weight: number; label: string }> = [
   { pattern: /\b(short|sell)\b(?!\s+(?:are\s+|were\s+)?liquidated|\s+sellers|\s+squeeze)/i, weight: 2.2, label: 'SHORT/SELL' },
-  { pattern: /(взял шорт|открыл шорт|зашел в шорт|держим шорт|удерживаю шорт)/i, weight: 3.0, label: 'взял шорт' },
+  { pattern: /((?:взял|открыл|открыть|зашел\s+в|держим|удерживаю|можно\s+открыть|пора\s+открыть)\s+шорт(?:ы|а|ов)?|(?:открываем|беру|ищу|можно)\s+шорты\s+по\s+\$?[a-zа-я0-9]{2,10}|шорты\s+по\s+\$[a-z0-9]{2,10})/i, weight: 3.0, label: 'взял шорт' },
   { pattern: /(шорты в приоритете|приоритет.*шортовый|шортовый приоритет|приоритет на шорт)/i, weight: 3.0, label: 'приоритет шортовый' },
   { pattern: /(продолжает снижение|продолжает двигаться в нисходящем тренде|нисходящем тренде|продавец очень сильный|продажи очень сильные)/i, weight: 2.6, label: 'сильный продавец / снижение' },
   { pattern: /(покупатели.*держатся из последних сил|уровень уже слабый|в пробой уровня.*продажи)/i, weight: 2.2, label: 'слабость покупателей' },
+  { pattern: /(демонстриру[а-яёa-z]*\s+(?:свою\s+)?слабость|показыва[а-яёa-z]*\s+слабость|проявля[а-яёa-z]*\s+слабость|выглядит\s+слабо)/i, weight: 1.2, label: 'слабость рынка (комментарий)' },
   { pattern: /(упал ниже|провалился ниже|провалимся еще ниже|не собирается расти|пока не собирается расти)/i, weight: 2.5, label: 'пробой вниз / слабость' },
   { pattern: /(longs?\s+(?:are\s+|were\s+)?liquidated|ликвидаци[йя]\s+лонг|longs rekt)/i, weight: 2.8, label: 'ликвидации лонгов' },
   { pattern: /(чистый недельный отток|идут оттоки|крипта льется|настоящая распродажа|рынок обвалился|попали под распродажу|продавить рыночек|continues to crash|falls under|plunge|selloff)/i, weight: 2.4, label: 'оттоки / распродажа' },
@@ -148,13 +156,24 @@ export function classifyHeadlineRisk(text: string): NewsHeadlineRiskAssessment {
   const isPersonalWalletOnly = /(?:trader|influencer|user|his|her|personal|someone'?s)\s+wallet/i.test(raw);
   if (
     !isPersonalWalletOnly &&
-    /(protocol\s+exploited|bridge\s+(?:hack|exploit)|exchange\s+hack|delist(ing|ed)?|bankrupt|insolven|sec sues|trading halt|взлом\s+(?:бирж|протокол|мост)|делистинг|банкрот|остановк[аи]\s+торгов|(?:hacked|exploited|drained)\s+(?:for|of)\s+\$[0-9]+m)/i.test(raw)
+    /(protocol\s+exploited|bridge\s+(?:hack|exploit)|exchange\s+hack|delist(ing|ed)?|bankrupt|insolven|sec sues|trading halt|security\s+breach|attacker.{0,45}(?:compromised|gain\s+control|wallets?)|(?:wallets?|funds)\s+(?:compromised|drained)|взлом\s+(?:бирж|протокол|мост)|делистинг|банкрот|остановк[аи]\s+торгов|(?:hacked|exploited|drained)\s+(?:for|of)\s+\$[0-9]+m)/i.test(raw)
   ) {
     return {
       isCriticalRisk: true,
       severity: 'HIGH',
       directionImpact: 'BEARISH',
       tag: 'CRITICAL_SECURITY_OR_DELIST_RISK',
+    };
+  }
+
+  if (
+    /(technical\s+issues\s+affecting\s+withdrawals|(?:suspend|halt|pause|freeze|stop)s?\s+withdrawals|withdrawals?\s+(?:suspended|halted|paused|frozen|disabled)|сбой\s+вывод|приостанов[а-яёa-z]*\s+вывод)/i.test(raw)
+  ) {
+    return {
+      isCriticalRisk: false,
+      severity: 'MEDIUM',
+      directionImpact: 'BEARISH',
+      tag: 'EXCHANGE_WITHDRAWAL_DISRUPTION',
     };
   }
 
@@ -183,16 +202,30 @@ export function classifyHeadlineRisk(text: string): NewsHeadlineRiskAssessment {
  * Detects all whitelisted crypto symbols mentioned in the text, in order of appearance.
  */
 export function detectAllSymbolsInText(text: string): string[] {
+  const cleanedForSymbols = String(text || '').replace(/\s*[—–-]\s*link\s*$/i, '');
+  const asciiLetters = cleanedForSymbols.replace(/[^a-zA-Z]/g, '');
+  const upperLettersCount = asciiLetters.replace(/[^A-Z]/g, '').length;
+  const isMostlyAllCaps = asciiLetters.length >= 16 && upperLettersCount / asciiLetters.length > 0.82;
+
   const found: Array<{ symbol: string; index: number }> = [];
-  for (const [regex, sym] of SYMBOL_PATTERNS) {
-    const match = regex.exec(text);
-    if (match && WHITELISTED_SYMBOLS.has(sym)) {
-      found.push({ symbol: sym, index: match.index });
+  for (const rule of SYMBOL_RULES) {
+    if (!WHITELISTED_SYMBOLS.has(rule.symbol)) continue;
+    const anyMatch = rule.anyCase.exec(cleanedForSymbols);
+    const upperMatch =
+      rule.exactUpper && !(isMostlyAllCaps && rule.ambiguousEnglishWord)
+        ? rule.exactUpper.exec(cleanedForSymbols)
+        : null;
+    const minIndex = Math.min(
+      anyMatch ? anyMatch.index : Infinity,
+      upperMatch ? upperMatch.index : Infinity
+    );
+    if (Number.isFinite(minIndex)) {
+      found.push({ symbol: rule.symbol, index: minIndex });
     }
   }
 
   // Also check generic hashtags like #SOLUSDT or $AVAX
-  const tagMatches = [...text.toUpperCase().matchAll(/[#\$]([A-Z]{2,8}?)(?:USDT)?\b/g)];
+  const tagMatches = [...cleanedForSymbols.toUpperCase().matchAll(/[#\$]([A-Z]{2,8}?)(?:USDT)?\b/g)];
   for (const m of tagMatches) {
     const candidate = `${m[1]}USDT`;
     if (WHITELISTED_SYMBOLS.has(candidate) && !found.some((f) => f.symbol === candidate)) {
@@ -268,15 +301,15 @@ export function cleanHtmlAndEntities(rawInput: string): string {
 const NEWS_PROMO_NOISE_PATTERNS: RegExp[] = [
   ...OFF_TOPIC_PATTERNS,
   /\b(sponsored|advertisement|partner post|promo code|referral link|sign up now|win up to|airdrop claim)\b/i,
-  /(реклама|партнерский материал|розыгрыш призов|подписывайся на наш запасной|лидерборд|p2p-мерчант|еженедельных наградах|дисклеймер:\s*это общий анонс)/i,
+  /(реклама|партнерский материал|розыгрыш призов|праздничных наградах|призовой пул|подписывайся на наш запасной|лидерборд|p2p-мерчант|еженедельных наградах|дисклеймер:\s*это общий анонс)/i,
 ];
 
 const MACRO_NEWS_BULLISH_RULES: Array<{ pattern: RegExp; weight: number; label: string }> = [
   { pattern: /(fed|powell|fomc).{0,40}(rate cut|dovish|easing|cuts? rates|pivot)/i, weight: 2.2, label: 'dovish Fed' },
   { pattern: /(inflation|cpi|ppi).{0,30}(cools|falls|slows|lower than expected|drops)/i, weight: 1.9, label: 'cooling inflation' },
-  { pattern: /(spot\s+etf|bitcoin\s+etf|eth\s+etf).{0,35}(inflows?|net\s+inflows?|approv(?:ed|al|als)|launch(?:es|ed)?|files)/i, weight: 2.2, label: 'ETF inflow/approval' },
+  { pattern: /((?:bitcoin|btc|ethereum|eth|solana|sol|crypto)\s+(?:spot\s+)?etfs?|spot\s+etfs?).{0,40}(inflows?|net\s+inflows?|approv(?:ed|al|als)|launch(?:es|ed)?|files)/i, weight: 2.2, label: 'ETF inflow/approval' },
   { pattern: /(tether\s+mints|circle\s+mints|mints?\s+\$[0-9,.]+[bm]|institutional\s+(?:adoption|buying|treasury|buys)|ending.*(?:crypto|ico)\s+ban)/i, weight: 2.0, label: 'institutional liquidity' },
-  { pattern: /(?<!hands\s+back[^.]{0,25})(?<!erases[^.]{0,25})(?<!wipes[^.]{0,25})\b(rebounds?|recovers?|bounces?\s+above|hits?\s+(?:new\s+)?ath|all-time high|soars?|jumps?|climbs?|gains?)\b/i, weight: 1.5, label: 'price recovery' },
+  { pattern: /(?<!hands\s+back[^.]{0,25})(?<!erases[^.]{0,25})(?<!wipes[^.]{0,25})(?:\b(rebounds?|recovers?|bounces?\s+above|hits?\s+(?:new\s+)?ath|all-time high|soars?|jumps?|climbs?)\b|\bgains\b(?!\s+(?:control|access|traction))|\b(?:daily|weekly|monthly|session|price|market|percentage)\s+gain\b)/i, weight: 1.5, label: 'price recovery' },
   { pattern: /(снижен[ияе]\s+ставки|одобр.*etf|приток\s+в\s+etf|выкуп\s+институционал|исторический\s+максимум)/i, weight: 2.0, label: 'бычий макро-фон' },
 ];
 
@@ -284,15 +317,15 @@ const MACRO_NEWS_BEARISH_RULES: Array<{ pattern: RegExp; weight: number; label: 
   { pattern: /(fed|powell|fomc).{0,40}(rate hike|hawkish|higher for longer|delays? cut)/i, weight: 2.2, label: 'hawkish Fed' },
   { pattern: /(inflation|cpi|ppi).{0,30}(rises|hot|accelerates|higher than expected|jumps)/i, weight: 2.0, label: 'hot inflation' },
   { pattern: /\b(tariffs?|trade war|sanctions?|missile|escalation|geopolitical\s+tension)\b/i, weight: 1.7, label: 'macro/geopolitical risk' },
-  { pattern: /(spot\s+etf|bitcoin\s+etf|eth\s+etf|\betf\b).{0,35}(outflows?|net\s+outflows?|bleed)/i, weight: 2.4, label: 'ETF outflow' },
+  { pattern: /((?:bitcoin|btc|ethereum|eth|solana|sol|crypto)\s+(?:spot\s+)?etfs?|spot\s+etfs?|\betfs?\b).{0,40}(outflows?|net\s+outflows?|bleed)/i, weight: 2.4, label: 'ETF outflow' },
   { pattern: /(sec\s+(?:sues|charges|investigates|rejects|delays)|doj\s+investigates|lawsuit|subpoena)/i, weight: 2.1, label: 'regulatory crackdown' },
-  { pattern: /(hack(ed)?|exploit(ed)?|drained|delist(ing|ed)?|bankrupt|insolven|rug\s*pull|freeze\s+withdrawals)/i, weight: 2.6, label: 'security/delist shock' },
+  { pattern: /(hack(ed)?|exploit(ed)?|drained|delist(ing|ed)?|bankrupt|insolven|rug\s*pull|security\s+breach|attacker.{0,40}(?:compromised|control|wallets)|compromised\s+(?:computer|wallet|key|server)|technical\s+issues\s+affecting\s+withdrawals|(?:suspend|halt|pause|freeze|stop)s?\s+withdrawals|withdrawals?\s+(?:suspended|halted|paused|frozen|disabled)|experiencing\s+(?:technical\s+)?issues)/i, weight: 2.6, label: 'security/delist/withdrawal shock' },
   { pattern: /\b(tumbles?|slumps?|plunges?|drops?\s+(?:below|under|as|to)|drop\s+to|dips?\s+(?:below|under|back)|falls?\s+(?:below|under)|pulls?\s+back|rally\s+fades|hands?\s+back.*gains?|erases?.*gains?|underwater|sinks?|retreats?|slides?|sell-off)\b/i, weight: 1.8, label: 'market selloff' },
-  { pattern: /(повышен[ияе]\s+ставки|отток\s+из\s+etf|иск\s+sec|пошлин[ыа]|эскалаци|взлом|делистинг|банкрот|падает\s+ниже)/i, weight: 2.1, label: 'медвежий макро-фон' },
+  { pattern: /(повышен[ияе]\s+ставки|отток\s+из\s+etf|иск\s+sec|пошлин[ыа]|эскалаци|взлом|делистинг|банкрот|падает\s+ниже|сбой\s+вывод|приостанов[а-яёa-z]*\s+вывод)/i, weight: 2.1, label: 'медвежий макро-фон' },
 ];
 
 const CRYPTO_OR_MACRO_CONTEXT_REGEX =
-  /(\$BTC|\$ETH|\$SOL|\$XRP|\$XAU|\b(crypto|cryptocurrency|bitcoin|btc|ethereum|eth|solana|sol|xrp|bnb|doge|ada|avax|link|sui|ton|gold|xau|altcoin|defi|stablecoin|usdt|usdc|tether|binance|okx|bybit|coinbase|kraken|sec|cftc|fed|fomc|powell|cpi|ppi|nfp|etf|whale|liquidation|treasury)\b|крипт|биткоин|эфир|солан|золот|альткоин|бирж|фрс|инфляц|ставк|ликвидац)/i;
+  /(\$BTC|\$ETH|\$SOL|\$XRP|\$XAU|\$TON|\$LINK|\$SUI|\$DOGE|\$BNB|\$AVAX|\b(crypto|cryptocurrency|bitcoin|btc|ethereum|eth|solana|xrp|bnb|doge|cardano|avax|chainlink|toncoin|gold|xau|altcoin|defi|stablecoin|usdt|usdc|tether|binance|okx|bybit|coinbase|kraken|upbit|bithumb|sec|cftc|fed|federal\s+reserve|fomc|interest\s+rates?|inflation|cpi|ppi|nfp|adp\s+employment|unemployment|tariffs?|etf|etfs|whale|liquidation|treasury)\b|(?:jerome\s+powell|fed\s+chair\s+powell|(?:fed|fomc|chair|rates?|inflation|cpi).{0,35}\bpowell\b|\bpowell\b.{0,35}(?:fed|fomc|chair|rates?|inflation|cpi|speech|remarks|cuts?|hikes?))|крипт|биткоин|эфир|солан|золот|альткоин|бирж|фрс|инфляц|ставк|ликвидац)/i;
 
 export interface ParsedMarketNewsHeadline {
   postId?: string;
@@ -611,7 +644,7 @@ export function extractSignalsFromTelegramWebHtml(
 }
 
 /**
- * Extracts crypto/macro headlines from Telegram news channels (@WatcherGuru, @WuBlockchain)
+ * Extracts crypto/macro headlines from Telegram news channels (@WatcherGuru, @wublockchainenglish)
  * in newest-first order, retaining neutral macro events as well as directional news.
  */
 export function extractNewsItemsFromTelegramWebHtml(

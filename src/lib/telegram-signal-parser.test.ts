@@ -216,3 +216,60 @@ test('parseMarketNewsHeadline, extractNewsItemsFromTelegramWebHtml, and parseRss
   assert.equal(personalWalletRisk.isCriticalRisk, false);
 });
 
+test('Telegram parser accurately extracts @ne_investor TON LONG & BTC weakness commentary and rejects false LINK/Powell/GAIN CONTROL matches', () => {
+  const tonLong = parseTelegramSignalPost(
+    'Кстати, при текущем раскладе вполне можно открыть лонги по $GRAM — бывший $TON, выглядит интересно.',
+    { postId: 'ne_investor/15420' }
+  );
+  assert.equal(tonLong.isActionableSignal, true);
+  assert.equal(tonLong.symbol, 'TONUSDT');
+  assert.equal(tonLong.side, 'LONG');
+  assert.equal(tonLong.sentiment, 'BULLISH');
+  assert.ok(tonLong.sentimentScore >= 0.7);
+
+  const btcWeakness = parseMarketNewsHeadline(
+    '$BTC торгуется в районе $60к, демонстрируя свою слабость на фоне давления продавцов.',
+    { postId: 'ne_investor/15421' }
+  );
+  assert.equal(btcWeakness.isRelevantNews, true);
+  assert.equal(btcWeakness.symbol, 'BTCUSDT');
+  assert.equal(btcWeakness.sentiment, 'BEARISH');
+  assert.ok(btcWeakness.sentimentScore <= -0.45);
+
+  const adpWithLink = parseMarketNewsHeadline(
+    'U.S. November ADP Employment Change 127K, Exp. 142K — link'
+  );
+  assert.equal(adpWithLink.mentionedSymbols.includes('LINKUSDT'), false);
+  assert.notEqual(adpWithLink.symbol, 'LINKUSDT');
+
+  const nvidiaGossip = parseMarketNewsHeadline(
+    'Nvidia VP Kimberly Powell sells $NVDA shares in scheduled filing'
+  );
+  assert.equal(nvidiaGossip.isRelevantNews, false);
+
+  const binanceOutage = parseMarketNewsHeadline(
+    'Binance says it is experiencing technical issues affecting withdrawals'
+  );
+  assert.equal(binanceOutage.isRelevantNews, true);
+  assert.equal(binanceOutage.sentiment, 'BEARISH');
+  assert.ok(binanceOutage.sentimentScore <= -0.5);
+  assert.equal(binanceOutage.risk.directionImpact, 'BEARISH');
+
+  const attackerGainControl = parseMarketNewsHeadline(
+    'BINANCE: ATTACKER LEVERAGED COMPROMISED COMPUTER IN ONE SYSTEM TO GAIN CONTROL OVER MULTIPLE WALLETS'
+  );
+  assert.equal(attackerGainControl.isRelevantNews, true);
+  assert.equal(attackerGainControl.sentiment, 'BEARISH');
+  assert.ok(attackerGainControl.sentimentScore <= -0.7);
+  assert.equal(attackerGainControl.risk.isCriticalRisk, true);
+
+  const wuEtfOutflow = parseMarketNewsHeadline(
+    'Bitcoin spot ETFs saw a total net outflow of $314 million on December 1'
+  );
+  assert.equal(wuEtfOutflow.isRelevantNews, true);
+  assert.equal(wuEtfOutflow.symbol, 'BTCUSDT');
+  assert.equal(wuEtfOutflow.sentiment, 'BEARISH');
+  assert.ok(wuEtfOutflow.sentimentScore <= -0.5);
+});
+
+

@@ -372,6 +372,7 @@ import {
   detectAllSymbolsInText,
   classifyHeadlineRisk,
   type ParsedTelegramPostSignal,
+  type ParsedMarketNewsHeadline,
 } from './src/lib/telegram-signal-parser.ts';
 import {
   type AppNotification,
@@ -1123,13 +1124,13 @@ const systemState: AppSystemState = {
     },
     {
       channelId: 1003,
-      title: 'Wu Blockchain',
-      username: '@WuBlockchain',
+      title: 'Wu Blockchain News',
+      username: '@wublockchainenglish',
       sourceType: 'TELEGRAM',
       category: 'Ончейн и биржевая аналитика',
       influenceWeight: 0.8,
       isEnabled: true,
-      lastSignalText: 'Аномальный рост открытого интереса по SOLUSDT и ETHUSDT на деривативах Bybit V5 при положительной дельте покупок.',
+      lastSignalText: 'Синхронизация ленты @wublockchainenglish...',
       lastParsedAt: Date.now() - 540000,
       status: 'APPROVED',
       trustScore: 84.5,
@@ -1847,12 +1848,19 @@ function loadPersistedState(): void {
           });
         } else {
           for (const c of filteredChannels) {
-            if (String(c.username || '').toLowerCase() === '@ne_investor') {
+            const uname = String(c.username || '').toLowerCase();
+            if (uname === '@ne_investor') {
               c.status = 'APPROVED';
               c.isEnabled = true;
               c.influenceWeight = Math.max(0.9, Number(c.influenceWeight) || 0.95);
               if (String(c.lastSignalText || '').includes('Квантовый срез Bybit L2')) {
                 c.lastSignalText = 'Синхронизация сигналов с https://t.me/ne_investor...';
+              }
+            } else if (uname === '@wublockchain' || uname === '@wublockchainenglish') {
+              c.username = '@wublockchainenglish';
+              c.title = 'Wu Blockchain News';
+              if (String(c.lastSignalText || '').includes('Аномальный рост открытого интереса')) {
+                c.lastSignalText = 'Синхронизация ленты @wublockchainenglish...';
               }
             }
           }
@@ -1912,37 +1920,80 @@ function loadPersistedState(): void {
         systemState.channels = filteredChannels;
       }
       if (Array.isArray(parsed.parsedNewsFeed) && parsed.parsedNewsFeed.length > 0) {
-        // Purge synthetic L2_ORDERBOOK_SIGNAL entries while preserving both TG trading signals and macro/market news headlines
+        // Purge synthetic/noise entries and re-sanitize symbol & sentiment scores on boot
         const NEWS_ONLY_SET = new Set([
           '@watcherguru',
           '@wublockchain',
+          '@wublockchainenglish',
           '@cointelegraph',
           '@unfolded',
           '@whale_alert_io',
           'announcements.bybit.com',
         ]);
-        systemState.parsedNewsFeed = parsed.parsedNewsFeed.filter((f: any) => {
+        const sanitizedFeed: any[] = [];
+        const seenBootPrefixes = new Set<string>();
+        for (const f of parsed.parsedNewsFeed) {
           const text = String(f?.rawText || '');
+          const prefix = text.slice(0, 96).toLowerCase();
           if (
+            !text ||
+            seenBootPrefixes.has(prefix) ||
             String(f?.id || '').startsWith('news-init-') ||
             f?.sourceHandle === '@crypto_alpha_vip' ||
             f?.sourceHandle === '@bybit_whale_calls' ||
             (f?.sourceType === 'TELEGRAM' && f?.dataSource === 'L2_ORDERBOOK_SIGNAL') ||
             text.includes('Квантовый срез Bybit L2')
           ) {
-            return false;
+            continue;
           }
+          seenBootPrefixes.add(prefix);
           const isNewsItem =
+            Boolean(f?.isNewsOnly) ||
             f?.sourceType === 'RSS' ||
             f?.sourceType === 'EXCHANGE_ANN' ||
             f?.dataSource === 'LIVE_RSS_FEED' ||
             f?.dataSource === 'LIVE_BYBIT_API' ||
             NEWS_ONLY_SET.has(String(f?.sourceHandle || '').toLowerCase());
+
           if (isNewsItem) {
-            return parseMarketNewsHeadline(text).isRelevantNews;
+            const reparsedNews = parseMarketNewsHeadline(text, { fallbackSymbol: 'BTCUSDT' });
+            if (!reparsedNews.isRelevantNews) continue;
+            const cleanSym = INSTITUTIONAL_WHITELIST_SET.has(reparsedNews.symbol) ? reparsedNews.symbol : 'BTCUSDT';
+            sanitizedFeed.push({
+              ...f,
+              isNewsOnly: true,
+              extractedSetup: undefined,
+              symbol: cleanSym,
+              sentiment: reparsedNews.sentiment,
+              sentimentScore: reparsedNews.sentimentScore,
+            });
+          } else {
+            const reparsedSig = parseTelegramSignalPost(text, { fallbackSymbol: 'BTCUSDT' });
+            if (reparsedSig.isActionableSignal && (reparsedSig.sentiment === 'BULLISH' || reparsedSig.sentiment === 'BEARISH')) {
+              const cleanSym = INSTITUTIONAL_WHITELIST_SET.has(reparsedSig.symbol) ? reparsedSig.symbol : 'BTCUSDT';
+              sanitizedFeed.push({
+                ...f,
+                isNewsOnly: false,
+                symbol: cleanSym,
+                sentiment: reparsedSig.sentiment,
+                sentimentScore: reparsedSig.sentimentScore,
+              });
+            } else {
+              const reparsedNews = parseMarketNewsHeadline(text, { fallbackSymbol: 'BTCUSDT' });
+              if (!reparsedNews.isRelevantNews) continue;
+              const cleanSym = INSTITUTIONAL_WHITELIST_SET.has(reparsedNews.symbol) ? reparsedNews.symbol : 'BTCUSDT';
+              sanitizedFeed.push({
+                ...f,
+                isNewsOnly: true,
+                extractedSetup: undefined,
+                symbol: cleanSym,
+                sentiment: reparsedNews.sentiment,
+                sentimentScore: reparsedNews.sentimentScore,
+              });
+            }
           }
-          return parseTelegramSignalPost(text).isActionableSignal;
-        });
+        }
+        systemState.parsedNewsFeed = sanitizedFeed;
       }
       if (parsed.telegramBot && typeof parsed.telegramBot === 'object') {
         const sanitizedToken = isValidTelegramBotToken(parsed.telegramBot.botToken)
@@ -7900,7 +7951,7 @@ const INSTITUTIONAL_CRYPTO_WHITELIST = [
   'DOGEUSDT', 'ADAUSDT', 'AVAXUSDT', 'LINKUSDT', 'SUIUSDT',
   'NEARUSDT', 'LTCUSDT', 'BCHUSDT', 'DOTUSDT', 'UNIUSDT',
   'AAVEUSDT', 'APTUSDT', 'INJUSDT', 'ARBUSDT', 'OPUSDT',
-  'XAUUSDT',
+  'TONUSDT', 'XAUUSDT',
 ];
 const INSTITUTIONAL_WHITELIST_SET = new Set(INSTITUTIONAL_CRYPTO_WHITELIST);
 let lastMacroGuardLogTs = 0;
@@ -7911,6 +7962,7 @@ const okxDemoUnsupportedSymbols = new Set<string>(['CLUSDT', 'UNIUSDT', 'SKHYUSD
 const NEWS_ONLY_HANDLES_LOWER = new Set([
   '@watcherguru',
   '@wublockchain',
+  '@wublockchainenglish',
   '@cointelegraph',
   '@unfolded',
   '@whale_alert_io',
@@ -7972,9 +8024,19 @@ function computeLiveNewsContext(nowTs = Date.now()): {
   summaryItems: MarketNewsSummaryItem[];
 } {
   const maxAgeMs = 6 * 3600 * 1000;
-  const freshItems = (systemState.parsedNewsFeed || [])
-    .filter((item: any) => nowTs - (Number(item?.timestamp) || 0) <= maxAgeMs)
-    .slice(0, 24);
+  const allFresh6h = (systemState.parsedNewsFeed || []).filter(
+    (item: any) => nowTs - (Number(item?.timestamp) || 0) <= maxAgeMs
+  );
+  const freshTg6h = allFresh6h
+    .filter((item: any) => item?.dataSource === 'LIVE_TELEGRAM_WEB')
+    .slice(0, 16);
+  const freshTgKeys = new Set(freshTg6h.map((i: any) => i?.id || i?.rawText));
+  const freshOther6h = allFresh6h
+    .filter((item: any) => !freshTgKeys.has(item?.id || item?.rawText))
+    .slice(0, Math.max(0, 32 - freshTg6h.length));
+  const freshItems = [...freshTg6h, ...freshOther6h].sort(
+    (a: any, b: any) => (Number(b?.timestamp) || 0) - (Number(a?.timestamp) || 0)
+  );
 
   let marketScoreSum = 0;
   let marketWeightSum = 0;
@@ -7983,23 +8045,38 @@ function computeLiveNewsContext(nowTs = Date.now()): {
 
   for (const item of freshItems) {
     const rawText = String(item?.rawText || '');
-    const sym = String(item?.symbol || 'BTCUSDT').toUpperCase();
+    const storedSym = String(item?.symbol || 'BTCUSDT').toUpperCase();
     const explicitlyMentioned = detectAllSymbolsInText(rawText);
     const ageHours = Math.max(0, (nowTs - (Number(item?.timestamp) || nowTs)) / 3600000);
     const freshness = Math.max(0.25, 1 - ageHours / 6);
     const risk = classifyHeadlineRisk(rawText);
 
-    // Re-score headline with latest signal & macro news rules so neutral macro/ETF headlines and risk flags are accurate
-    const reparsedSig = parseTelegramSignalPost(rawText, { fallbackSymbol: sym });
-    const reparsedNews = reparsedSig.isActionableSignal
+    // Re-score headline with latest rules; never fall back to stale sentimentScore if re-parsed neutral/irrelevant
+    const reparsedSig =
+      !item?.isNewsOnly && !isNewsOnlySource(item)
+        ? parseTelegramSignalPost(rawText, { fallbackSymbol: 'BTCUSDT' })
+        : null;
+    const reparsedNews = reparsedSig?.isActionableSignal
       ? null
-      : parseMarketNewsHeadline(rawText, { fallbackSymbol: sym });
+      : parseMarketNewsHeadline(rawText, { fallbackSymbol: 'BTCUSDT' });
+
+    if (reparsedNews && !reparsedNews.isRelevantNews && !reparsedSig?.isActionableSignal) {
+      continue;
+    }
+
+    const symCandidate = reparsedSig?.isActionableSignal
+      ? reparsedSig.symbol
+      : reparsedNews?.isRelevantNews
+      ? reparsedNews.symbol
+      : storedSym;
+    const sym = INSTITUTIONAL_WHITELIST_SET.has(symCandidate) ? symCandidate : 'BTCUSDT';
+
     const score =
-      reparsedSig.isActionableSignal && reparsedSig.sentiment !== 'NEUTRAL'
+      reparsedSig?.isActionableSignal && reparsedSig.sentiment !== 'NEUTRAL'
         ? reparsedSig.sentimentScore
-        : reparsedNews && reparsedNews.isRelevantNews && reparsedNews.sentiment !== 'NEUTRAL'
+        : reparsedNews && reparsedNews.isRelevantNews
         ? reparsedNews.sentimentScore
-        : Number(item?.sentimentScore) || 0;
+        : 0;
     const sentiment: 'BULLISH' | 'BEARISH' | 'NEUTRAL' =
       score > 0.15 ? 'BULLISH' : score < -0.15 ? 'BEARISH' : 'NEUTRAL';
 
@@ -8017,7 +8094,7 @@ function computeLiveNewsContext(nowTs = Date.now()): {
       symbolAgg[sym].criticalTag = risk.tag;
     }
 
-    if (summaryItems.length < 8) {
+    if (summaryItems.length < 10) {
       const handleStr = String(item?.sourceHandle || '');
       const cleanSource =
         handleStr.startsWith('http') || !handleStr
@@ -8854,13 +8931,13 @@ async function runBotEngineCycle() {
         // Only rotate out if a genuinely NEW opposing signal from a dedicated signal channel (never news feeds like @WatcherGuru)
         // arrives AFTER the position opened, specifically on the exact same symbol, after >= 60m hold.
         const posOpenedAt = Number(pos.openedAt || 0);
-        const NEWS_ONLY_HANDLES = new Set(['@WatcherGuru', '@WuBlockchain', '@Cointelegraph', 'announcements.bybit.com']);
         const latestTgForPos = systemState.parsedNewsFeed.find(
           (f) =>
             f.dataSource === 'LIVE_TELEGRAM_WEB' &&
             f.symbol === pos.symbol &&
             Number(f.timestamp || 0) > posOpenedAt + 60_000 &&
-            !NEWS_ONLY_HANDLES.has(String(f.sourceHandle || '')) &&
+            !isNewsOnlySource(f) &&
+            !f?.isNewsOnly &&
             Math.abs(Number(f.sentimentScore) || 0) >= 0.78
         );
         const posDir = pos.side === 'LONG' ? 1 : -1;
@@ -9177,6 +9254,7 @@ async function runBotEngineCycle() {
       if (activeBots.length > 0 && mergedPositions.totalLiveCount < maxAllowedOpenPositions) {
         const isTradingSignalFeedItem = (f: any) =>
           !isNewsOnlySource(f) &&
+          !f?.isNewsOnly &&
           (Boolean(f?.extractedSetup) || String(f?.sourceHandle || '').trim().toLowerCase() === '@ne_investor');
 
         const goldAllowed = systemState.goldTradingEnabled !== false;
@@ -12357,9 +12435,11 @@ async function fetchActionableSignalsFromChannel(channel: any): Promise<
             }
           } else {
             let signals: ParsedTelegramPostSignal[] = [];
+            let commentaryItems: ParsedMarketNewsHeadline[] = [];
 
             if (body.includes('tgme_widget_message_text')) {
               signals = extractSignalsFromTelegramWebHtml(body, cleanSlug);
+              commentaryItems = extractNewsItemsFromTelegramWebHtml(body, cleanSlug);
               // If fewer than 6 actionable signals on the latest page, also inspect 1 page back (?before=minId)
               if (signals.length < 6 && targetUrl === publicUrl) {
                 const idMatches = [...body.matchAll(/data-post="[^"/]+\/(\d+)"/gi)].map((m) => parseInt(m[1], 10));
@@ -12394,28 +12474,57 @@ async function fetchActionableSignalsFromChannel(channel: any): Promise<
                 const sig = parseTelegramSignalPost(p, { fallbackSymbol: 'BTCUSDT' });
                 if (sig.isActionableSignal) {
                   signals.push(sig);
+                } else {
+                  const newsItem = parseMarketNewsHeadline(p, { fallbackSymbol: 'BTCUSDT', sourceUrl: publicUrl });
+                  if (newsItem.isRelevantNews) commentaryItems.push(newsItem);
                 }
               }
             }
 
-            if (signals.length > 0) {
-              return signals
-                .filter((s): s is ParsedTelegramPostSignal & { sentiment: 'BULLISH' | 'BEARISH' } =>
-                  s.isActionableSignal && (s.sentiment === 'BULLISH' || s.sentiment === 'BEARISH')
-                )
-                .map((s) => ({
-                  postId: s.postId,
-                  publishedAt: s.publishedAt,
-                  rawText: s.rawText,
-                  symbol: INSTITUTIONAL_WHITELIST_SET.has(s.symbol) ? s.symbol : 'BTCUSDT',
-                  side: s.side,
-                  sentiment: s.sentiment,
-                  sentimentScore: s.sentimentScore,
-                  dataSource: 'LIVE_TELEGRAM_WEB' as const,
-                  sourceUrl: publicUrl,
-                  isNewsOnly: false,
-                  extractedLevels: s.extractedLevels,
-                }));
+            const actionableItems = signals
+              .filter((s): s is ParsedTelegramPostSignal & { sentiment: 'BULLISH' | 'BEARISH' } =>
+                s.isActionableSignal && (s.sentiment === 'BULLISH' || s.sentiment === 'BEARISH')
+              )
+              .map((s) => ({
+                postId: s.postId,
+                publishedAt: s.publishedAt,
+                rawText: s.rawText,
+                symbol: INSTITUTIONAL_WHITELIST_SET.has(s.symbol) ? s.symbol : 'BTCUSDT',
+                side: s.side,
+                sentiment: s.sentiment,
+                sentimentScore: s.sentimentScore,
+                dataSource: 'LIVE_TELEGRAM_WEB' as const,
+                sourceUrl: s.postId ? `https://t.me/${s.postId}` : publicUrl,
+                isNewsOnly: false,
+                extractedLevels: s.extractedLevels,
+              }));
+
+            const signalPostIds = new Set(actionableItems.map((a) => a.postId).filter(Boolean));
+            const signalTexts = new Set(actionableItems.map((a) => a.rawText));
+            const analyticalNewsItems = commentaryItems
+              .filter(
+                (n) =>
+                  (!n.postId || !signalPostIds.has(n.postId)) &&
+                  !signalTexts.has(n.rawText)
+              )
+              .slice(0, 4)
+              .map((n) => ({
+                postId: n.postId,
+                publishedAt: n.publishedAt,
+                rawText: n.rawText,
+                symbol: INSTITUTIONAL_WHITELIST_SET.has(n.symbol) ? n.symbol : 'BTCUSDT',
+                sentiment: n.sentiment,
+                sentimentScore: n.sentimentScore,
+                dataSource: 'LIVE_TELEGRAM_WEB' as const,
+                sourceUrl: n.sourceUrl || publicUrl,
+                isNewsOnly: true,
+              }));
+
+            const combined = [...actionableItems, ...analyticalNewsItems].sort(
+              (a, b) => (b.publishedAt || 0) - (a.publishedAt || 0)
+            );
+            if (combined.length > 0) {
+              return combined;
             }
           }
         } catch (_err) {
@@ -12543,15 +12652,23 @@ async function scanActiveNewsChannelOnce(notifyTelegram: boolean = true, preferr
   const isNewsOnlyChannel = isNewsOnlySource(pickedChannel);
 
   // Ingest up to 8 new signals/news items from this channel (oldest-to-newest so newest ends up first)
-  const missingSignals = scrapedSignals
-    .slice(0, 8)
-    .filter(
-      (sig) =>
-        !systemState.parsedNewsFeed.some(
-          (f) => f.rawText === sig.rawText || (sig.postId && f.postId && f.postId === sig.postId)
-        )
-    )
-    .reverse();
+  const seenPrefixes = new Set<string>(
+    systemState.parsedNewsFeed.map((f) => String(f?.rawText || '').slice(0, 96).toLowerCase())
+  );
+  const missingSignals: typeof scrapedSignals = [];
+  for (const sig of scrapedSignals.slice(0, 8)) {
+    const prefix = String(sig.rawText || '').slice(0, 96).toLowerCase();
+    const alreadyExists =
+      seenPrefixes.has(prefix) ||
+      systemState.parsedNewsFeed.some(
+        (f) => f.rawText === sig.rawText || (sig.postId && f.postId && f.postId === sig.postId)
+      );
+    if (!alreadyExists) {
+      seenPrefixes.add(prefix);
+      missingSignals.push(sig);
+    }
+  }
+  missingSignals.reverse();
 
   let latestCreatedItem: any = null;
 
@@ -12565,13 +12682,14 @@ async function scanActiveNewsChannelOnce(notifyTelegram: boolean = true, preferr
   } else {
     for (const sig of missingSignals) {
       const sym = INSTITUTIONAL_WHITELIST_SET.has(sig.symbol) ? sig.symbol : 'BTCUSDT';
+      const itemNewsOnly = isNewsOnlyChannel || Boolean(sig.isNewsOnly);
 
       let side: 'LONG' | 'SHORT' | undefined;
       let entryPrice = 0;
       let stopLoss = 0;
       let tp1 = 0;
 
-      if (!isNewsOnlyChannel && sig.side) {
+      if (!itemNewsOnly && sig.side) {
         const book = await fetchRealBybitOrderbook(sym);
         const midPrice = book.bids[0]?.price || 68500;
         const decimals = midPrice >= 1000 ? 1 : midPrice >= 10 ? 2 : 4;
@@ -12602,11 +12720,12 @@ async function scanActiveNewsChannelOnce(notifyTelegram: boolean = true, preferr
         symbol: sym,
         sentiment: sig.sentiment,
         sentimentScore: sig.sentimentScore,
-        impactWeight: isNewsOnlyChannel ? 0.65 : (pickedChannel.influenceWeight ?? 0.85),
+        impactWeight: itemNewsOnly ? 0.65 : (pickedChannel.influenceWeight ?? 0.85),
         dataSource: sig.dataSource,
         sourceUrl: sig.sourceUrl,
+        isNewsOnly: itemNewsOnly,
         extractedSetup:
-          isNewsOnlyChannel || !side
+          itemNewsOnly || !side
             ? undefined
             : {
                 side,
@@ -12625,7 +12744,7 @@ async function scanActiveNewsChannelOnce(notifyTelegram: boolean = true, preferr
           ? 'LIVE Bybit API'
           : 'LIVE RSS XML';
 
-      if (!isNewsOnlyChannel && side) {
+      if (!itemNewsOnly && side) {
         const isBullish = side === 'LONG';
         addBotLog({
           botId: 'agent-tg-crypto-alpha',
@@ -12642,10 +12761,19 @@ async function scanActiveNewsChannelOnce(notifyTelegram: boolean = true, preferr
       latestCreatedItem = newFeedItem;
     }
 
-    // Keep feed strictly chronological (newest publishedAt/timestamp first)
+    // Keep feed strictly chronological while preserving recent LIVE_TELEGRAM_WEB entries from RSS bursts
     systemState.parsedNewsFeed.sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0));
-    if (systemState.parsedNewsFeed.length > 60) {
-      systemState.parsedNewsFeed.length = 60;
+    if (systemState.parsedNewsFeed.length > 120) {
+      const tgKeep = systemState.parsedNewsFeed
+        .filter((f) => f?.dataSource === 'LIVE_TELEGRAM_WEB')
+        .slice(0, 45);
+      const tgKeepSet = new Set(tgKeep);
+      const nonTgKeep = systemState.parsedNewsFeed
+        .filter((f) => !tgKeepSet.has(f))
+        .slice(0, Math.max(0, 120 - tgKeep.length));
+      systemState.parsedNewsFeed = [...tgKeep, ...nonTgKeep].sort(
+        (a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0)
+      );
     }
   }
 
