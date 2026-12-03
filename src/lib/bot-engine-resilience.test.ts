@@ -9,6 +9,7 @@ import {
   normalizeOkxOpenPositions,
   buildOkxPositionDiff,
   mergeTerminalAndOkxPositionsSummary,
+  describePositionExecutionVenue,
 } from './bot-engine-resilience.ts';
 
 test('bot cycle watchdog lock recovers stale stuck lock without letting old run clear new run', () => {
@@ -219,4 +220,38 @@ test('mergeTerminalAndOkxPositionsSummary includes stray OKX positions in totals
   assert.equal(merged.strayFloatingPnlUsdt, -3.85);
   assert.equal(merged.totalFloatingPnlUsdt, -6.91);
 });
+
+test('reconcileOkxLivePositions clears canceled orders immediately and stale phantoms after 12m, while describePositionExecutionVenue distinguishes SHADOW vs OKX Demo vs Real', () => {
+  const now = 1_796_000_000_000;
+  const res = reconcileOkxLivePositions({
+    activePositions: [
+      { id: 'pos-canceled', symbol: 'SOLUSDT', side: 'LONG', mode: 'LIVE', exchange: 'OKX', exchangeOrderId: 'ord-1', openedAt: now - 15_000 },
+      { id: 'pos-stale', symbol: 'ETHUSDT', side: 'SHORT', mode: 'LIVE', exchange: 'OKX', openedAt: now - 15 * 60_000 },
+    ],
+    okxOpenPositions: [],
+    okxPosMode: 'net_mode',
+    okxPositionsHistory: [],
+    okxOrderStates: { 'ord-1': 'canceled' },
+    previousMissingStreaks: { 'pos-stale': 1 },
+    minConsecutiveMisses: 2,
+    nowTs: now,
+  });
+
+  assert.deepEqual(
+    res.orphanedPositions.map((p) => p.symbol),
+    ['SOLUSDT', 'ETHUSDT']
+  );
+
+  // Verify pure venue helper distinguishes SIMULATION, OKX DEMO, and OKX REAL
+  const sim = describePositionExecutionVenue({ mode: 'SHADOW', exchange: 'OKX', okxDemo: true });
+  const demo = describePositionExecutionVenue({ mode: 'LIVE', exchange: 'OKX', okxDemo: true });
+  const real = describePositionExecutionVenue({ mode: 'LIVE', exchange: 'OKX', okxDemo: false });
+  assert.equal(sim.kind, 'SIMULATION');
+  assert.equal(sim.tone, 'cyan');
+  assert.equal(demo.kind, 'OKX_DEMO');
+  assert.equal(demo.tone, 'amber');
+  assert.equal(real.kind, 'OKX_REAL');
+  assert.equal(real.tone, 'rose');
+});
+
 

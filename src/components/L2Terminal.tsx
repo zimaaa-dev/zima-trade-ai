@@ -21,12 +21,14 @@ import {
 } from 'lucide-react';
 import { Tooltip } from './Tooltip.tsx';
 import { MetricTooltip } from './MetricTooltip.tsx';
+import { describePositionExecutionVenue, type NormalizedOkxOpenPosition } from '../lib/bot-engine-resilience.ts';
 import type { OrderbookData, ScreenerPair, Position, LimitOrder, ExecutionMode, ExchangeId, BotLogEntry, AgentItem } from '../types.ts';
 
 interface L2TerminalProps {
   mode: ExecutionMode;
   isKillSwitchActive: boolean;
   activeExchange?: ExchangeId;
+  okxDemoTrading?: boolean;
   onRefreshHealth: () => void;
 }
 
@@ -34,6 +36,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
   mode,
   isKillSwitchActive,
   activeExchange = 'OKX',
+  okxDemoTrading = true,
   onRefreshHealth,
 }) => {
   const exchangeLabel = activeExchange === 'OKX' ? 'OKX' : 'Bybit';
@@ -42,6 +45,12 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
   const [screener, setScreener] = useState<ScreenerPair[]>([]);
   const [positions, setPositions] = useState<Position[]>([]);
   const [limitOrders, setLimitOrders] = useState<LimitOrder[]>([]);
+  const [okxExchangePositions, setOkxExchangePositions] = useState<NormalizedOkxOpenPosition[]>([]);
+  const [posFeedVenue, setPosFeedVenue] = useState<{
+    mode?: ExecutionMode;
+    activeExchange?: ExchangeId;
+    okxDemoTrading?: boolean;
+  }>({});
   const [botsState, setBotsState] = useState<{
     isRunning: boolean;
     speedMs: number;
@@ -103,6 +112,12 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
       if (posData) {
         setPositions(posData.positions || []);
         setLimitOrders(posData.limitOrders || []);
+        setOkxExchangePositions(Array.isArray(posData.okxExchangePositions) ? posData.okxExchangePositions : []);
+        setPosFeedVenue({
+          mode: posData.mode,
+          activeExchange: posData.activeExchange,
+          okxDemoTrading: posData.okxDemoTrading,
+        });
       }
       if (botsData) {
         setBotsState(botsData);
@@ -537,7 +552,15 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 text-cyan-400 font-bold mb-1">
                 <span className="flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>Сделка открыта ({mode === 'SHADOW' ? 'Учебный счет' : 'Реальный счет'})</span>
+                  <span>
+                    Сделка открыта (
+                    {mode === 'SHADOW'
+                      ? 'Симуляция · без биржи'
+                      : activeExchange === 'OKX' && okxDemoTrading
+                      ? 'OKX Demo Trading'
+                      : `${exchangeLabel} LIVE`}
+                    )
+                  </span>
                 </span>
                 <span>Скорость: {lastExecution.simulatedDelayMs ?? 44} мс</span>
               </div>
@@ -771,7 +794,13 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                 <>
                   <Zap className="w-4 h-4" />
                   <span>
-                    Открыть сделку {side === 'LONG' ? 'НА РОСТ (ЛОНГ)' : 'НА ПАДЕНИЕ (ШОРТ)'} ({mode === 'SHADOW' ? 'Учебный счет' : 'Реальный счет'})
+                    Открыть сделку {side === 'LONG' ? 'НА РОСТ (ЛОНГ)' : 'НА ПАДЕНИЕ (ШОРТ)'} (
+                    {mode === 'SHADOW'
+                      ? 'Симуляция · без OKX'
+                      : activeExchange === 'OKX' && okxDemoTrading
+                      ? 'OKX Demo'
+                      : `${exchangeLabel} LIVE`}
+                    )
                   </span>
                 </>
               )}
@@ -780,7 +809,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
         </div>
       </div>
 
-      {/* Autonomous Bot Trading Engine Panel (Mode 1: Shadow Forward-Test) */}
+      {/* Autonomous Bot Trading Engine Panel */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3 sm:p-4 space-y-4 min-w-0">
         {/* Header & Controls */}
         <div className="flex flex-wrap items-start sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
@@ -791,7 +820,13 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-xs sm:text-sm font-extrabold text-white uppercase tracking-wider">
-                  Автономные торговые боты (Форвард-Тест)
+                  Автономные торговые боты (
+                  {mode === 'SHADOW'
+                    ? 'Симуляция · Форвард-Тест'
+                    : activeExchange === 'OKX' && okxDemoTrading
+                    ? 'OKX Demo'
+                    : `${exchangeLabel} LIVE`}
+                  )
                 </h3>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold inline-flex items-center gap-1.5 shrink-0 ${
                   botsState?.isRunning
@@ -987,74 +1022,149 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
       </div>
 
       {/* Positions & Limit Orders Table */}
-      <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-4 min-w-0 overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 border-b border-slate-800 pb-2">
-          <div className="flex items-center gap-2">
-            <Layers className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
-              Активные позиции ({positions.length}) и очередь заявок ({limitOrders.length})
-            </span>
-          </div>
-          <span className="text-[11px] text-slate-400 font-mono">
-            Режим: {mode === 'SHADOW' ? 'Учебный (Forward-Test)' : 'Реальный (LIVE)'} •{' '}
-            <MetricTooltip metric="BYBIT_FEE" showIcon={false}>
-              <span>{exchangeLabel} Taker {activeExchange === 'OKX' ? '0.05%' : '0.055%'}</span>
-            </MetricTooltip>
-          </span>
-        </div>
+      {(() => {
+        const effectiveMode = posFeedVenue.mode ?? mode;
+        const effectiveExchange = posFeedVenue.activeExchange ?? activeExchange;
+        const effectiveOkxDemo = posFeedVenue.okxDemoTrading ?? okxDemoTrading;
+        const liveOkxKeys = new Set(
+          positions
+            .filter((p) => p.mode === 'LIVE' && (p.exchange || effectiveExchange) === 'OKX')
+            .map((p) => `${String(p.symbol || '').toUpperCase()}:${p.side}`)
+        );
+        const strayOkxPositions = okxExchangePositions.filter(
+          (ox) => !liveOkxKeys.has(`${String(ox.symbol || '').toUpperCase()}:${ox.side}`)
+        );
 
-        {positions.length === 0 && limitOrders.length === 0 ? (
-          <div className="text-center py-6 text-slate-500 text-xs font-mono">
-            Нет открытых позиций. Боты сканируют рынок и откроют сделку при появлении дисбаланса L2 или сигнала.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left font-mono text-xs">
-              <thead className="text-[11px] text-slate-400 border-b border-slate-800 bg-slate-950/40">
-                <tr>
-                  <th className="py-2 px-3">Пара</th>
-                  <th className="py-2 px-3">Инициатор / Стратегия</th>
-                  <th className="py-2 px-3">Сторона</th>
-                  <th className="py-2 px-3">Объем</th>
-                  <th className="py-2 px-3">
-                    <MetricTooltip metric="VWAP">
-                      <span>Цена входа (VWAP)</span>
-                    </MetricTooltip>
-                  </th>
-                  <th className="py-2 px-3">Текущая цена ({exchangeLabel})</th>
-                  <th className="py-2 px-3">
-                    <MetricTooltip metric="UNREALIZED_PNL">
-                      <span>Нереализ. PnL</span>
-                    </MetricTooltip>
-                  </th>
-                  <th className="py-2 px-3">
-                    <MetricTooltip metric="ATR">
-                      <span>Цели SL / TP</span>
-                    </MetricTooltip>
-                  </th>
-                  <th className="py-2 px-3">Фандинг</th>
-                  <th className="py-2 px-3 text-right">Действие</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60">
-                {positions.map((pos) => {
-                  const isProfit = pos.unrealizedPnl >= 0;
-                  const botLabel = pos.botName || (
-                    pos.botId === 'agent-onnx-ppo-v2'
-                      ? 'ONNX PyTorch RL'
-                      : pos.botId === 'agent-lgbm-nightly'
-                      ? 'LightGBM Momentum'
-                      : pos.botId === 'agent-tg-crypto-alpha'
-                      ? 'TG Alpha Parser'
-                      : 'Ручной ордер'
-                  );
+        return (
+          <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 sm:p-4 min-w-0 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3 border-b border-slate-800 pb-2">
+              <div className="flex items-center gap-2">
+                <Layers className="w-4 h-4 text-cyan-400 shrink-0" />
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                  Активные позиции ({positions.length}) и очередь заявок ({limitOrders.length})
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-400 font-mono">
+                Площадка исполнения:{' '}
+                <strong
+                  className={
+                    effectiveMode === 'SHADOW'
+                      ? 'text-cyan-300'
+                      : effectiveExchange === 'OKX' && effectiveOkxDemo
+                      ? 'text-amber-300'
+                      : 'text-rose-300'
+                  }
+                >
+                  {effectiveMode === 'SHADOW'
+                    ? 'Симуляция SHADOW (не на бирже)'
+                    : effectiveExchange === 'OKX' && effectiveOkxDemo
+                    ? 'OKX Demo Trading'
+                    : `${effectiveExchange} REAL · LIVE`}
+                </strong>{' '}
+                •{' '}
+                <MetricTooltip metric="BYBIT_FEE" showIcon={false}>
+                  <span>{exchangeLabel} Taker {effectiveExchange === 'OKX' ? '0.05%' : '0.055%'}</span>
+                </MetricTooltip>
+              </span>
+            </div>
 
-                  return (
-                    <tr key={pos.id} className="hover:bg-slate-800/30">
-                      <td className="py-2.5 px-3">
-                        <div className="font-bold text-white">{pos.symbol}</div>
-                        <span className="text-[10px] text-cyan-400">{pos.mode === 'SHADOW' ? 'РЕЖИМ 1 (SHADOW)' : 'РЕЖИМ 2 (LIVE)'}</span>
-                      </td>
+            {/* Clear Venue Clarification Banner */}
+            <div
+              className={`mb-3 rounded-lg border px-3 py-2 text-[11px] font-mono leading-relaxed flex flex-col gap-1 ${
+                effectiveMode === 'SHADOW'
+                  ? 'bg-cyan-950/35 border-cyan-500/30 text-cyan-200'
+                  : effectiveExchange === 'OKX' && effectiveOkxDemo
+                  ? 'bg-amber-950/35 border-amber-500/35 text-amber-200'
+                  : 'bg-rose-950/30 border-rose-500/30 text-rose-200'
+              }`}
+            >
+              <div>
+                {effectiveMode === 'SHADOW'
+                  ? 'Режим «Учебный счет (SHADOW)»: позиции ниже — локальная симуляция по живым котировкам. Ордера НЕ отправляются на OKX и не видны в приложении биржи.'
+                  : effectiveExchange === 'OKX' && effectiveOkxDemo
+                  ? 'Режим «OKX Demo Trading»: ордера отправляются на виртуальный Demo-субсчёт OKX (в разделе Демо-торговля приложения OKX), а не на основной реальный счёт.'
+                  : `Режим «${effectiveExchange} REAL · LIVE»: позиции синхронизируются с вашим реальным счётом на бирже каждые 20 сек.`}
+              </div>
+              {strayOkxPositions.length > 0 && (
+                <div className="text-amber-300/95">
+                  На счёте {effectiveOkxDemo ? 'OKX Demo Trading' : 'OKX'} сейчас также открыты несвязанные позиции ({strayOkxPositions.length}):{' '}
+                  {strayOkxPositions
+                    .map((ox) => `${ox.symbol} ${ox.side} (${ox.uplUsdt >= 0 ? '+' : ''}$${ox.uplUsdt.toFixed(2)})`)
+                    .join(', ')}
+                </div>
+              )}
+            </div>
+
+            {positions.length === 0 && limitOrders.length === 0 ? (
+              <div className="text-center py-6 text-slate-500 text-xs font-mono">
+                Нет открытых позиций. Боты сканируют рынок и откроют сделку при появлении дисбаланса L2 или сигнала.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left font-mono text-xs">
+                  <thead className="text-[11px] text-slate-400 border-b border-slate-800 bg-slate-950/40">
+                    <tr>
+                      <th className="py-2 px-3">Пара</th>
+                      <th className="py-2 px-3">Инициатор / Стратегия</th>
+                      <th className="py-2 px-3">Сторона</th>
+                      <th className="py-2 px-3">Объем</th>
+                      <th className="py-2 px-3">
+                        <MetricTooltip metric="VWAP">
+                          <span>Цена входа (VWAP)</span>
+                        </MetricTooltip>
+                      </th>
+                      <th className="py-2 px-3">Текущая цена ({exchangeLabel})</th>
+                      <th className="py-2 px-3">
+                        <MetricTooltip metric="UNREALIZED_PNL">
+                          <span>Нереализ. PnL</span>
+                        </MetricTooltip>
+                      </th>
+                      <th className="py-2 px-3">
+                        <MetricTooltip metric="ATR">
+                          <span>Цели SL / TP</span>
+                        </MetricTooltip>
+                      </th>
+                      <th className="py-2 px-3">Фандинг</th>
+                      <th className="py-2 px-3 text-right">Действие</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {positions.map((pos) => {
+                      const isProfit = pos.unrealizedPnl >= 0;
+                      const botLabel = pos.botName || (
+                        pos.botId === 'agent-onnx-ppo-v2'
+                          ? 'ONNX PyTorch RL'
+                          : pos.botId === 'agent-lgbm-nightly'
+                          ? 'LightGBM Momentum'
+                          : pos.botId === 'agent-tg-crypto-alpha'
+                          ? 'TG Alpha Parser'
+                          : 'Ручной ордер'
+                      );
+                      const venue = describePositionExecutionVenue({
+                        mode: pos.mode,
+                        exchange: pos.exchange,
+                        okxDemo: pos.okxDemo,
+                        fallbackExchange: effectiveExchange,
+                        fallbackOkxDemo: effectiveOkxDemo,
+                      });
+                      const venueClass =
+                        venue.tone === 'cyan'
+                          ? 'bg-cyan-950/80 text-cyan-300 border-cyan-500/35'
+                          : venue.tone === 'amber'
+                          ? 'bg-amber-950/80 text-amber-300 border-amber-500/40'
+                          : 'bg-rose-950/80 text-rose-300 border-rose-500/40';
+
+                      return (
+                        <tr key={pos.id} className="hover:bg-slate-800/30">
+                          <td className="py-2.5 px-3">
+                            <div className="font-bold text-white">{pos.symbol}</div>
+                            <span
+                              title={venue.detailText}
+                              className={`inline-block mt-0.5 px-1.5 py-0.2 rounded border text-[9px] font-bold tracking-wide ${venueClass}`}
+                            >
+                              {venue.shortBadge}
+                            </span>
+                          </td>
                       <td className="py-2.5 px-3">
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold inline-flex items-center gap-1 ${
@@ -1122,7 +1232,9 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
             </table>
           </div>
         )}
-      </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

@@ -35,7 +35,11 @@ import {
   type PortfolioSummary,
   type TimeWindowFilter,
 } from '../lib/wallet-math.ts';
-import type { Position, AgentItem, PersistenceStatus } from '../types.ts';
+import {
+  describePositionExecutionVenue,
+  type NormalizedOkxOpenPosition,
+} from '../lib/bot-engine-resilience.ts';
+import type { Position, AgentItem, PersistenceStatus, ExecutionMode, ExchangeId } from '../types.ts';
 import { MetricTooltip } from './MetricTooltip.tsx';
 import { EquityCurveChart } from './EquityCurveChart.tsx';
 
@@ -105,14 +109,28 @@ interface RiskFirewallTelemetry {
 }
 
 interface WalletPortfolioViewProps {
+  mode?: ExecutionMode;
+  activeExchange?: ExchangeId;
+  okxDemoTrading?: boolean;
   onRefreshHealth?: () => void;
 }
 
-export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({ onRefreshHealth }) => {
+export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
+  mode = 'SHADOW',
+  activeExchange = 'OKX',
+  okxDemoTrading = true,
+  onRefreshHealth,
+}) => {
   const [summary, setSummary] = useState<PortfolioSummary | null>(null);
   const [closedTrades, setClosedTrades] = useState<ClosedTradeRecord[]>([]);
   const [ledger, setLedger] = useState<WalletLedgerEntry[]>([]);
   const [activePositions, setActivePositions] = useState<Position[]>([]);
+  const [okxExchangePositions, setOkxExchangePositions] = useState<NormalizedOkxOpenPosition[]>([]);
+  const [walletVenue, setWalletVenue] = useState<{
+    mode?: ExecutionMode;
+    activeExchange?: ExchangeId;
+    okxDemoTrading?: boolean;
+  }>({});
   const [agents, setAgents] = useState<AgentItem[]>([]);
   const [persistence, setPersistence] = useState<PersistenceStatus | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -175,6 +193,12 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({ onRefr
             setClosedTrades(data.closedTrades || []);
             setLedger(data.ledger || []);
             setActivePositions(data.activePositions || []);
+            setOkxExchangePositions(Array.isArray(data.okxExchangePositions) ? data.okxExchangePositions : []);
+            setWalletVenue({
+              mode: data.mode,
+              activeExchange: data.activeExchange,
+              okxDemoTrading: data.okxDemoTrading,
+            });
             setAgents(data.agents || []);
             if (Array.isArray(data.virtualPortfolios)) {
               setVirtualPortfolios(data.virtualPortfolios);
@@ -1894,84 +1918,145 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({ onRefr
         )}
 
         {/* Sub-Tab 3: Active Open Positions with Instant Market Close */}
-        {activeSubTab === 'open' && (
-          <div>
-            <div className="flex items-center justify-between text-xs font-mono text-slate-400 mb-2 px-1">
-              <span>
-                Открыто позиций в работе: <strong className="text-white">{activePositions.length}</strong>
-              </span>
-              {activePositions.length > 0 && (
-                <button
-                  type="button"
-                  disabled={isClosingAll}
-                  onClick={handleCloseAllPositions}
-                  className="px-3 py-1 bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-300 rounded transition text-xs flex items-center gap-1.5"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>{isClosingAll ? 'Закрытие...' : 'Закрыть все позиции по рынку'}</span>
-                </button>
+        {activeSubTab === 'open' && (() => {
+          const effectiveMode = walletVenue.mode ?? mode;
+          const effectiveExchange = walletVenue.activeExchange ?? activeExchange;
+          const effectiveOkxDemo = walletVenue.okxDemoTrading ?? okxDemoTrading;
+          const liveOkxKeys = new Set(
+            activePositions
+              .filter((p) => p.mode === 'LIVE' && (p.exchange || effectiveExchange) === 'OKX')
+              .map((p) => `${String(p.symbol || '').toUpperCase()}:${p.side}`)
+          );
+          const strayOkxPositions = okxExchangePositions.filter(
+            (ox) => !liveOkxKeys.has(`${String(ox.symbol || '').toUpperCase()}:${ox.side}`)
+          );
+
+          return (
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400 mb-2 px-1">
+                <span>
+                  Открыто позиций в работе: <strong className="text-white">{activePositions.length}</strong>
+                </span>
+                {activePositions.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={isClosingAll}
+                    onClick={handleCloseAllPositions}
+                    className="px-3 py-1 bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-300 rounded transition text-xs flex items-center gap-1.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{isClosingAll ? 'Закрытие...' : 'Закрыть все позиции по рынку'}</span>
+                  </button>
+                )}
+              </div>
+
+              <div
+                className={`mb-3 rounded-lg border px-3 py-2 text-[11px] font-mono leading-relaxed flex flex-col gap-1 ${
+                  effectiveMode === 'SHADOW'
+                    ? 'bg-cyan-950/35 border-cyan-500/30 text-cyan-200'
+                    : effectiveExchange === 'OKX' && effectiveOkxDemo
+                    ? 'bg-amber-950/35 border-amber-500/35 text-amber-200'
+                    : 'bg-rose-950/30 border-rose-500/30 text-rose-200'
+                }`}
+              >
+                <div>
+                  {effectiveMode === 'SHADOW'
+                    ? 'Площадка: локальная симуляция SHADOW — эти сделки НЕ отправлялись на биржу OKX.'
+                    : effectiveExchange === 'OKX' && effectiveOkxDemo
+                    ? 'Площадка: OKX Demo Trading (виртуальный суб-счёт на OKX, отдельный от основного реального счёта).'
+                    : `Площадка: реальный счёт ${effectiveExchange} LIVE.`}
+                </div>
+                {strayOkxPositions.length > 0 && (
+                  <div className="text-amber-300/95">
+                    На бирже {effectiveOkxDemo ? 'OKX Demo Trading' : 'OKX'} также обнаружены несвязанные позиции ({strayOkxPositions.length}):{' '}
+                    {strayOkxPositions
+                      .map((ox) => `${ox.symbol} ${ox.side} (${ox.uplUsdt >= 0 ? '+' : ''}$${ox.uplUsdt.toFixed(2)})`)
+                      .join(', ')}
+                  </div>
+                )}
+              </div>
+
+              {activePositions.length === 0 ? (
+                <div className="text-center py-10 text-slate-500 text-xs font-mono">
+                  Нет открытых позиций. Нажмите «Форсировать тик» выше, чтобы боты проанализировали стакан L2.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left font-mono text-xs tabular-nums">
+                    <thead className="text-[11px] text-slate-400 border-b border-slate-800 bg-slate-950/60">
+                      <tr>
+                        <th className="py-2.5 px-3">Инструмент</th>
+                        <th className="py-2.5 px-3">Стратегия / Инициатор</th>
+                        <th className="py-2.5 px-3">Сторона</th>
+                        <th className="py-2.5 px-3">Объем</th>
+                        <th className="py-2.5 px-3">Цена входа (VWAP)</th>
+                        <th className="py-2.5 px-3">Текущая цена</th>
+                        <th className="py-2.5 px-3">SL / TP1</th>
+                        <th className="py-2.5 px-3">Плавающий PnL</th>
+                        <th className="py-2.5 px-3 text-right">Управление</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {activePositions.map((pos) => {
+                        const isProfit = pos.unrealizedPnl >= 0;
+                        const venue = describePositionExecutionVenue({
+                          mode: pos.mode,
+                          exchange: pos.exchange,
+                          okxDemo: pos.okxDemo,
+                          fallbackExchange: effectiveExchange,
+                          fallbackOkxDemo: effectiveOkxDemo,
+                        });
+                        const venueClass =
+                          venue.tone === 'cyan'
+                            ? 'bg-cyan-950/80 text-cyan-300 border-cyan-500/35'
+                            : venue.tone === 'amber'
+                            ? 'bg-amber-950/80 text-amber-300 border-amber-500/40'
+                            : 'bg-rose-950/80 text-rose-300 border-rose-500/40';
+                        return (
+                          <tr key={pos.id} className="hover:bg-slate-800/30">
+                            <td className="py-2.5 px-3">
+                              <div className="font-bold text-white">{pos.symbol}</div>
+                              <span
+                                title={venue.detailText}
+                                className={`inline-block mt-0.5 px-1.5 py-0.2 rounded border text-[9px] font-bold tracking-wide ${venueClass}`}
+                              >
+                                {venue.shortBadge}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-cyan-300">{pos.botName || 'Оператор'}</td>
+                            <td className="py-2.5 px-3">
+                              <span className={pos.side === 'LONG' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                                {pos.side} {pos.leverage}x
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-200">{pos.qty}</td>
+                            <td className="py-2.5 px-3 text-slate-300">${pos.entryVwap.toFixed(2)}</td>
+                            <td className="py-2.5 px-3 text-white font-semibold">${pos.currentPrice.toFixed(2)}</td>
+                            <td className="py-2.5 px-3 text-slate-400">
+                              SL: ${pos.slPrice.toFixed(1)} · TP: ${pos.tpGrid?.[0]?.price?.toFixed(1) || '—'}
+                            </td>
+                            <td className={`py-2.5 px-3 font-bold ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
+                              {isProfit ? '+' : ''}${pos.unrealizedPnl.toFixed(2)} USDT
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleCloseActivePosition(pos.id)}
+                                className="px-3 py-1 bg-slate-800 hover:bg-rose-900/70 hover:text-rose-200 text-slate-200 rounded transition text-xs whitespace-nowrap shrink-0"
+                              >
+                                Закрыть в кошелек
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
-
-            {activePositions.length === 0 ? (
-              <div className="text-center py-10 text-slate-500 text-xs font-mono">
-                Нет открытых позиций. Нажмите «Форсировать тик» выше, чтобы боты проанализировали стакан L2.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left font-mono text-xs tabular-nums">
-                  <thead className="text-[11px] text-slate-400 border-b border-slate-800 bg-slate-950/60">
-                    <tr>
-                      <th className="py-2.5 px-3">Инструмент</th>
-                      <th className="py-2.5 px-3">Стратегия / Инициатор</th>
-                      <th className="py-2.5 px-3">Сторона</th>
-                      <th className="py-2.5 px-3">Объем</th>
-                      <th className="py-2.5 px-3">Цена входа (VWAP)</th>
-                      <th className="py-2.5 px-3">Текущая цена</th>
-                      <th className="py-2.5 px-3">SL / TP1</th>
-                      <th className="py-2.5 px-3">Плавающий PnL</th>
-                      <th className="py-2.5 px-3 text-right">Управление</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/60">
-                    {activePositions.map((pos) => {
-                      const isProfit = pos.unrealizedPnl >= 0;
-                      return (
-                        <tr key={pos.id} className="hover:bg-slate-800/30">
-                          <td className="py-2.5 px-3 font-bold text-white">{pos.symbol}</td>
-                          <td className="py-2.5 px-3 text-cyan-300">{pos.botName || 'Оператор'}</td>
-                          <td className="py-2.5 px-3">
-                            <span className={pos.side === 'LONG' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
-                              {pos.side} {pos.leverage}x
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-200">{pos.qty}</td>
-                          <td className="py-2.5 px-3 text-slate-300">${pos.entryVwap.toFixed(2)}</td>
-                          <td className="py-2.5 px-3 text-white font-semibold">${pos.currentPrice.toFixed(2)}</td>
-                          <td className="py-2.5 px-3 text-slate-400">
-                            SL: ${pos.slPrice.toFixed(1)} · TP: ${pos.tpGrid?.[0]?.price?.toFixed(1) || '—'}
-                          </td>
-                          <td className={`py-2.5 px-3 font-bold ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
-                            {isProfit ? '+' : ''}${pos.unrealizedPnl.toFixed(2)} USDT
-                          </td>
-                          <td className="py-2.5 px-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleCloseActivePosition(pos.id)}
-                              className="px-3 py-1 bg-slate-800 hover:bg-rose-900/70 hover:text-rose-200 text-slate-200 rounded transition text-xs whitespace-nowrap shrink-0"
-                            >
-                              Закрыть в кошелек
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

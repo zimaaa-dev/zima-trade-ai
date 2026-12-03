@@ -275,6 +275,7 @@ export default function App() {
             mode={health?.mode ?? 'SHADOW'}
             isKillSwitchActive={health?.isKillSwitchActive ?? false}
             activeExchange={health?.activeExchange ?? 'OKX'}
+            okxDemoTrading={health?.okxDemoTrading !== false}
             onRefreshHealth={fetchHealth}
           />
         )}
@@ -287,7 +288,12 @@ export default function App() {
           }
         >
           {activeTab === 'wallet' && (
-            <WalletPortfolioView onRefreshHealth={fetchHealth} />
+            <WalletPortfolioView
+              mode={health?.mode ?? 'SHADOW'}
+              activeExchange={health?.activeExchange ?? 'OKX'}
+              okxDemoTrading={health?.okxDemoTrading !== false}
+              onRefreshHealth={fetchHealth}
+            />
           )}
 
           {activeTab === 'firewall' && (
@@ -346,8 +352,10 @@ export default function App() {
           <div className="flex items-center gap-2 font-mono text-[11px]">
             <span>
               {health?.mode === 'LIVE'
-                ? 'Режим: LIVE'
-                : `Режим: Учебный ($${(health?.capitalUsdt ?? 10).toFixed(2)})`}
+                ? health?.activeExchange === 'OKX' && health?.okxDemoTrading !== false
+                  ? 'Режим: LIVE · OKX DEMO'
+                  : `Режим: LIVE · ${health?.activeExchange ?? 'OKX'}`
+                : `Режим: Учебный SHADOW (симуляция, $${(health?.capitalUsdt ?? 10).toFixed(2)})`}
             </span>
             <span aria-hidden="true">·</span>
             <span className={health?.isKillSwitchActive ? 'text-rose-400' : 'text-emerald-400'}>

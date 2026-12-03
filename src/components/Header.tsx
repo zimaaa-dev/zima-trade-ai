@@ -134,7 +134,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => onExchangeChange?.('OKX')}
-                  title={`Активный поток биржи OKX V5 (${isOkxDemo ? 'Demo' : 'Live'} · ${health?.pings.okx ?? 32} мс)`}
+                  title={`Активный поток биржи OKX V5 (${isOkxDemo ? 'OKX Demo Trading — виртуальный суб-счёт' : 'OKX Real — основной счёт'} · ${health?.pings.okx ?? 32} мс)`}
                   className={`px-2 py-0.5 rounded-md flex items-center gap-1 transition ${
                     activeExchange === 'OKX'
                       ? 'bg-cyan-500/25 text-cyan-300 font-bold border border-cyan-400/40'
@@ -143,9 +143,9 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <span className={`w-1.5 h-1.5 rounded-full ${activeExchange === 'OKX' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
                   <span>OKX</span>
-                  {activeExchange === 'OKX' && health?.okxKeysConfigured && (
-                    <span className={`text-[9px] px-1 rounded ${isOkxDemo ? 'bg-amber-500/20 text-amber-300' : 'bg-emerald-500/20 text-emerald-300'}`}>
-                      {isOkxDemo ? 'DEMO' : 'LIVE'}
+                  {activeExchange === 'OKX' && (
+                    <span className={`text-[9px] px-1 rounded font-bold ${isOkxDemo ? 'bg-amber-500/20 text-amber-300 border border-amber-400/30' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'}`}>
+                      {isOkxDemo ? 'DEMO' : 'REAL'}
                     </span>
                   )}
                   <span className="hidden lg:inline text-[10px] text-slate-400">{health?.pings.okx ?? 32}ms</span>
@@ -161,7 +161,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => onModeChange('SHADOW')}
                 aria-pressed={currentMode === 'SHADOW'}
-                title="Торговля на виртуальные $10.00 по реальным котировкам активной биржи (Bybit / OKX)"
+                title="Локальная симуляция по живым котировкам активной биржи (ордера НЕ отправляются на OKX/Bybit)"
                 className={`px-2.5 sm:px-3.5 py-1 rounded-lg text-[11px] sm:text-xs transition-all flex items-center gap-1.5 whitespace-nowrap ${
                   currentMode === 'SHADOW'
                     ? 'bg-gradient-to-r from-cyan-500/30 to-blue-600/30 text-white font-bold border-2 border-cyan-400 shadow-[0_0_14px_rgba(34,211,238,0.28)]'
@@ -178,7 +178,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
                 {currentMode === 'SHADOW' && (
                   <span className="hidden xl:inline-flex px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-emerald-500/25 text-emerald-300 border border-emerald-400/40">
-                    Активен
+                    Симуляция
                   </span>
                 )}
               </button>
@@ -188,7 +188,11 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => onModeChange('LIVE')}
                 disabled={isKillSwitch}
                 aria-pressed={currentMode === 'LIVE'}
-                title="Торговля реальными средствами через подключенный биржевой API (Bybit / OKX)"
+                title={
+                  activeExchange === 'OKX' && isOkxDemo
+                    ? 'Торговля через API OKX в режиме OKX Demo Trading (виртуальный суб-счёт на бирже OKX)'
+                    : `Торговля реальными средствами через подключенный биржевой API (${activeExchange})`
+                }
                 className={`px-2.5 sm:px-3.5 py-1 rounded-lg text-[11px] sm:text-xs transition-all flex items-center gap-1.5 whitespace-nowrap ${
                   isKillSwitch
                     ? 'opacity-40 cursor-not-allowed text-slate-600 border border-transparent'
@@ -199,7 +203,9 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <span className={`w-2 h-2 rounded-full shrink-0 ${currentMode === 'LIVE' ? 'bg-rose-400 animate-ping' : 'bg-slate-600'}`} />
                 <span className="sm:hidden">LIVE</span>
-                <span className="hidden sm:inline">Реальный LIVE</span>
+                <span className="hidden sm:inline">
+                  {activeExchange === 'OKX' && isOkxDemo ? 'LIVE · OKX Demo' : 'Реальный LIVE'}
+                </span>
                 {currentMode === 'LIVE' && (
                   <span className="hidden xl:inline-flex px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-rose-500/30 text-rose-200 border border-rose-400/50">
                     Активен

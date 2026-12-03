@@ -192,6 +192,8 @@ export interface ReconcileablePosition {
   side: 'LONG' | 'SHORT';
   mode?: string;
   exchange?: string;
+  okxDemo?: boolean;
+  exchangeOrderId?: string;
   openedAt?: number;
   currentPrice?: number;
 }
@@ -214,6 +216,7 @@ export function reconcileOkxLivePositions<T extends ReconcileablePosition>(param
   okxOpenPositions: OkxRawPositionItem[];
   okxPosMode: OkxPositionMode;
   okxPositionsHistory?: OkxPositionsHistoryRow[];
+  okxOrderStates?: Record<string, string>;
   unconfirmedMaxAgeMs?: number;
   previousMissingStreaks?: Record<string, number>;
   minConsecutiveMisses?: number;
@@ -225,7 +228,8 @@ export function reconcileOkxLivePositions<T extends ReconcileablePosition>(param
     okxOpenPositions,
     okxPosMode,
     okxPositionsHistory,
-    unconfirmedMaxAgeMs = 6 * 3600_000,
+    okxOrderStates,
+    unconfirmedMaxAgeMs = 12 * 60_000,
     previousMissingStreaks = {},
     minConsecutiveMisses = 2,
     gracePeriodMs = 90_000,
@@ -251,8 +255,14 @@ export function reconcileOkxLivePositions<T extends ReconcileablePosition>(param
       continue;
     }
 
+    const orderState = pos.exchangeOrderId
+      ? String(okxOrderStates?.[pos.exchangeOrderId] || '').toLowerCase()
+      : '';
+    const isOrderCanceledOrRejected =
+      orderState === 'canceled' || orderState === 'mmp_canceled' || orderState === 'rejected';
+
     const openedAt = Number(pos.openedAt || 0);
-    if (openedAt > 0 && nowTs - openedAt < gracePeriodMs) {
+    if (!isOrderCanceledOrRejected && openedAt > 0 && nowTs - openedAt < gracePeriodMs) {
       continue;
     }
 
@@ -266,13 +276,18 @@ export function reconcileOkxLivePositions<T extends ReconcileablePosition>(param
       continue;
     }
 
+    if (isOrderCanceledOrRejected) {
+      orphanedPositions.push(pos);
+      continue;
+    }
+
     if (Array.isArray(okxPositionsHistory)) {
       const targetInstId = toOkxSwapInstId(pos.symbol);
       const confirmedClosedInHistory = okxPositionsHistory.some((h) => {
         if (String(h?.instId || '').toUpperCase() !== targetInstId) return false;
         const uTime = Number(h?.uTime || 0);
         if (!Number.isFinite(uTime) || uTime <= 0) return false;
-        return openedAt > 0 ? uTime >= openedAt + 5_000 : true;
+        return openedAt > 0 ? uTime >= openedAt - 2_000 : true;
       });
       const isRecentOrUnconfirmed = openedAt === 0 || nowTs - openedAt < unconfirmedMaxAgeMs;
       if (!confirmedClosedInHistory && isRecentOrUnconfirmed) {
@@ -432,4 +447,56 @@ export function mergeTerminalAndOkxPositionsSummary(params: {
     totalFloatingPnlUsdt: Number((terminalRounded + strayRounded).toFixed(2)),
   };
 }
+
+export interface PositionExecutionVenue {
+  kind: 'SIMULATION' | 'OKX_DEMO' | 'OKX_REAL' | 'BYBIT_REAL';
+  shortBadge: string;
+  detailText: string;
+  tone: 'cyan' | 'amber' | 'rose';
+}
+
+export function describePositionExecutionVenue(params: {
+  mode?: string;
+  exchange?: string;
+  okxDemo?: boolean;
+  fallbackExchange?: string;
+  fallbackOkxDemo?: boolean;
+}): PositionExecutionVenue {
+  const mode = params.mode === 'LIVE' ? 'LIVE' : 'SHADOW';
+  if (mode === 'SHADOW') {
+    return {
+      kind: 'SIMULATION',
+      shortBadge: 'СИМУЛЯЦИЯ · НЕ НА БИРЖЕ',
+      detailText: 'Учебная позиция SHADOW — ордер на биржу не отправлялся',
+      tone: 'cyan',
+    };
+  }
+
+  const exchange = (params.exchange || params.fallbackExchange || 'OKX').toUpperCase();
+  if (exchange === 'OKX') {
+    const isDemo = params.okxDemo !== undefined ? Boolean(params.okxDemo) : params.fallbackOkxDemo !== false;
+    if (isDemo) {
+      return {
+        kind: 'OKX_DEMO',
+        shortBadge: 'OKX DEMO',
+        detailText: 'Открыто в Demo Trading на OKX (не на основном реальном счёте)',
+        tone: 'amber',
+      };
+    }
+    return {
+      kind: 'OKX_REAL',
+      shortBadge: 'OKX REAL · LIVE',
+      detailText: 'Открыто на реальном счёте OKX V5',
+      tone: 'rose',
+    };
+  }
+
+  return {
+    kind: 'BYBIT_REAL',
+    shortBadge: 'BYBIT LIVE',
+    detailText: 'Открыто на счёте Bybit V5',
+    tone: 'rose',
+  };
+}
+
 

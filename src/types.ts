@@ -236,6 +236,8 @@ export interface Position {
   leverage: number;
   marginType: string;
   mode: ExecutionMode;
+  exchange?: ExchangeId;
+  okxDemo?: boolean;
   slPrice: number;
   tpGrid: { price: number; qty: number }[];
   safetyOrders?: {

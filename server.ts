@@ -4676,18 +4676,35 @@ async function syncOkxAccountState(options?: { forceReconcile?: boolean }): Prom
     systemState.activeExchange === 'OKX'
   ) {
     let histItems: OkxPositionsHistoryRow[] | undefined;
+    let okxOrderStates: Record<string, string> | undefined;
     const liveOkxPos = systemState.activePositions.filter((p) => p.mode === 'LIVE' && p.exchange === 'OKX');
     if (liveOkxPos.length > 0) {
       const normalizedOpen = normalizeOkxOpenPositions(okxOpenPositions, systemState.okxPosMode || 'net_mode');
       const openKeySet = new Set(normalizedOpen.map((o) => `${o.symbol}:${o.side}`));
       const hasAnyMissing = liveOkxPos.some((p) => !openKeySet.has(`${p.symbol}:${p.side}`));
       if (hasAnyMissing) {
-        const histRes = await executeOkxPrivateRequest({
-          method: 'GET',
-          requestPath: '/api/v5/account/positions-history?instType=SWAP&limit=30',
-        }).catch(() => ({ ok: false, data: null }));
+        const [histRes, ordHistRes] = await Promise.all([
+          executeOkxPrivateRequest({
+            method: 'GET',
+            requestPath: '/api/v5/account/positions-history?instType=SWAP&limit=30',
+          }).catch(() => ({ ok: false, data: null })),
+          executeOkxPrivateRequest({
+            method: 'GET',
+            requestPath: '/api/v5/trade/orders-history?instType=SWAP&limit=30',
+          }).catch(() => ({ ok: false, data: null })),
+        ]);
         if (histRes.ok && Array.isArray(histRes.data)) {
           histItems = histRes.data;
+        }
+        if (ordHistRes.ok && Array.isArray(ordHistRes.data)) {
+          okxOrderStates = {};
+          for (const ord of ordHistRes.data) {
+            const ordId = String(ord?.ordId || '').trim();
+            const state = String(ord?.state || '').trim();
+            if (ordId && state) {
+              okxOrderStates[ordId] = state;
+            }
+          }
         }
       }
     }
@@ -4697,6 +4714,7 @@ async function syncOkxAccountState(options?: { forceReconcile?: boolean }): Prom
       okxOpenPositions,
       okxPosMode: systemState.okxPosMode || 'net_mode',
       okxPositionsHistory: histItems,
+      okxOrderStates,
       previousMissingStreaks: okxMissingStreaks,
       minConsecutiveMisses: options?.forceReconcile ? 1 : 2,
       gracePeriodMs: 90_000,
@@ -7121,6 +7139,10 @@ app.get(['/verify.sh', '/scripts/verify_bybit.sh'], (_req: Request, res: Respons
 
 app.get('/api/positions', (_req: Request, res: Response) => {
   res.json({
+    mode: systemState.mode,
+    activeExchange: systemState.activeExchange,
+    okxDemoTrading: systemState.okxDemoTrading !== false,
+    okxExchangePositions: systemState.okxCachedOpenPositions || [],
     positions: systemState.activePositions,
     limitOrders: systemState.limitOrdersQueue,
   });
@@ -11961,6 +11983,9 @@ app.get('/api/wallet', (_req: Request, res: Response) => {
 
   res.json({
     mode: systemState.mode,
+    activeExchange: systemState.activeExchange,
+    okxDemoTrading: systemState.okxDemoTrading !== false,
+    okxExchangePositions: systemState.okxCachedOpenPositions || [],
     summary,
     riskTelemetry,
     closedTrades: systemState.closedTrades,
@@ -16394,11 +16419,17 @@ async function startServer() {
     console.log(`ZimaTrade AI Terminal running at http://0.0.0.0:${PORT}`);
     // Stage 1 Startup Reconciliation Gate (OKX SWAP specs + Exchange vs Terminal state before READY)
     runStartupReconciliation().catch(() => {});
+    let okxBackgroundTickCounter = 0;
     setInterval(() => {
-      if (areOkxKeysConfigured() && (systemState.activeExchange === 'OKX' || systemState.mode === 'LIVE')) {
+      okxBackgroundTickCounter += 1;
+      const shouldFastSyncLive = systemState.mode === 'LIVE' && systemState.activeExchange === 'OKX';
+      if (
+        areOkxKeysConfigured() &&
+        (shouldFastSyncLive || (systemState.activeExchange === 'OKX' && okxBackgroundTickCounter % 3 === 0))
+      ) {
         syncOkxAccountState().catch(() => {});
       }
-      if (isProductionNode() || process.env.ENABLE_DEV_TELEGRAM === 'true') {
+      if (okxBackgroundTickCounter % 3 === 0 && (isProductionNode() || process.env.ENABLE_DEV_TELEGRAM === 'true')) {
         const digestCheck = shouldSendDailyTelegramDigest({
           nowTs: Date.now(),
           lastSentMskDate: systemState.telegramBot.lastDailyDigestMskDate,
@@ -16408,7 +16439,7 @@ async function startServer() {
           dispatchDailyTelegramDigestReport(false).catch(() => {});
         }
       }
-    }, 60 * 1000);
+    }, 20 * 1000);
     // Calibrate legacy seed prices to real live exchange tickers and measure real exchange RTT pings
     calibrateSeedStateWithLiveBybit().catch(() => {});
     measureRealExchangePings(true).catch(() => {});
