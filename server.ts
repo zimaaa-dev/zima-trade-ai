@@ -859,7 +859,9 @@ const PUBLIC_API_PATHS = new Set([
   '/api/system/health', '/api/telegram/webhook',
 ]);
 app.use('/api', (req, res, next) => {
-  if (PUBLIC_API_PATHS.has(req.path) || req.method === 'OPTIONS') return next();
+  // req.path here is mount-stripped (e.g. /system/health); PUBLIC_API_PATHS holds full /api/... paths
+  const fullPath = `/api${req.path}`;
+  if (PUBLIC_API_PATHS.has(fullPath) || req.method === 'OPTIONS') return next();
   if (typeof authState !== 'undefined' && authState && authState.requireAuth === false) return next();
   const sessionToken = req.headers['x-zima-session'];
   if (typeof sessionToken === 'string' && verifySessionToken(sessionToken)) return next();
