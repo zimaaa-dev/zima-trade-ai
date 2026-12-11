@@ -7,6 +7,12 @@ import {
   createConductorVerdictCache,
   getCachedConductorVerdict,
   rememberConductorVerdict,
+  confidenceRiskMultiplier,
+  updatePaperEntry,
+  summarizeConductorJournal,
+  paperPnlPct,
+  CONDUCTOR_PAPER_TTL_MS,
+  type ConductorJournalEntry,
   CONDUCTOR_MIN_CONFIDENCE,
   CONDUCTOR_REJECT_COOLDOWN_MS,
   CONDUCTOR_NO_VERDICT_COOLDOWN_MS,
@@ -131,4 +137,69 @@ test('cache: no-verdict is cached briefly as null', () => {
   rememberConductorVerdict(cache, 'ETHUSDT', 'LONG', null, t0);
   assert.equal(getCachedConductorVerdict(cache, 'ETHUSDT', 'LONG', t0 + 5_000), null);
   assert.equal(getCachedConductorVerdict(cache, 'ETHUSDT', 'LONG', t0 + CONDUCTOR_NO_VERDICT_COOLDOWN_MS), undefined);
+});
+
+test('sizing: confidence tiers', () => {
+  assert.equal(confidenceRiskMultiplier(0.95), 1);
+  assert.equal(confidenceRiskMultiplier(0.8), 1);
+  assert.equal(confidenceRiskMultiplier(0.79), 0.75);
+  assert.equal(confidenceRiskMultiplier(0.65), 0.75);
+  assert.equal(confidenceRiskMultiplier(0.64), 0.5);
+  assert.equal(confidenceRiskMultiplier(0), 0.5);
+  assert.equal(confidenceRiskMultiplier(NaN), 0.5);
+});
+
+const mkEntry = (over: Partial<ConductorJournalEntry>): ConductorJournalEntry => ({
+  id: 'j1', ts: 1_000_000, symbol: 'BTCUSDT', side: 'LONG', decision: 'REJECT',
+  confidence: 0.3, reasonRu: 'x', compositeScore: 0.4, entryPrice: 100,
+  slDistancePct: 1, tpDistancePct: 2, outcome: 'OPEN', bestPnlPct: 0, worstPnlPct: 0, ...over,
+});
+
+test('paper: LONG resolves TP/SL by pct distances, SHORT inverted', () => {
+  const e = mkEntry({});
+  assert.equal(updatePaperEntry(e, 101, 1_001_000), false);
+  assert.equal(e.bestPnlPct, 1);
+  assert.equal(updatePaperEntry(e, 102.5, 1_002_000), true);
+  assert.equal(e.outcome, 'TP');
+  const s = mkEntry({ side: 'SHORT' });
+  assert.equal(paperPnlPct('SHORT', 100, 99), 1);
+  assert.equal(updatePaperEntry(s, 101.5, 1_001_000), true);
+  assert.equal(s.outcome, 'SL');
+  assert.equal(s.worstPnlPct, -1.5);
+});
+
+test('paper: EXPIRED after TTL, resolved entries untouched', () => {
+  const e = mkEntry({});
+  assert.equal(updatePaperEntry(e, 100.5, 1_000_000 + CONDUCTOR_PAPER_TTL_MS), true);
+  assert.equal(e.outcome, 'EXPIRED');
+  assert.equal(updatePaperEntry(e, 200, 1_000_000 + CONDUCTOR_PAPER_TTL_MS + 1000), false);
+  assert.equal(e.outcome, 'EXPIRED');
+});
+
+test('journal summary: approve vs reject paper stats', () => {
+  const a = mkEntry({ id: 'a', decision: 'APPROVE', outcome: 'TP', pnlPct: 2 });
+  const r1 = mkEntry({ id: 'r1', outcome: 'TP', pnlPct: 2.5 });
+  const r2 = mkEntry({ id: 'r2', outcome: 'SL', pnlPct: -1 });
+  const open = mkEntry({ id: 'o' });
+  const s = summarizeConductorJournal([a, r1, r2, open]);
+  assert.equal(s.total, 4);
+  assert.equal(s.approves, 1);
+  assert.equal(s.rejects, 3); // r1, r2 resolved + open (default REJECT)
+  assert.equal(s.open, 1);
+  assert.equal(s.approveWinRatePct, 100);
+  assert.equal(s.rejectWouldWinRatePct, 50);
+  assert.equal(s.rejectAvgPnlPct, 0.75);
+});
+
+test('prompt: policy advisories included when present', () => {
+  const prompt = buildConductorDecisionPrompt({
+    candidate: {
+      symbol: 'ETHUSDT', side: 'LONG', botId: 'b1', botName: 'B', engineType: 'TREND',
+      compositeScore: 0.5, confidenceThreshold: 0.3, slDistancePct: 1,
+      features: { obi: 0.1, rsi14: 55, emaTrendBps: 10, vwapDeviationPct: 0.1, spreadBps: 1, atrPct: 0.5, sentimentSignal: 0 },
+    },
+    market: { openPositionsCount: 0, policyAdvisories: ['Защита от ножей: LONG запрещён при слабом BTC'] },
+  });
+  assert.match(prompt, /ПРЕДУПРЕЖДЕНИЯ/);
+  assert.match(prompt, /Защита от ножей/);
 });

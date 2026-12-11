@@ -45,6 +45,7 @@ export interface ConductorMarketContextInput {
   primaryEvent?: string | null;
   allowedDirectionMode?: string | null;
   blockedSymbols?: string[];
+  policyAdvisories?: string[]; // deterministic policy vetoes demoted to advice for the conductor
   marketNewsScore?: number | null;
   strongestNews?: ConductorNewsItemInput[];
   openPositionsCount: number;
@@ -103,6 +104,9 @@ export function buildConductorDecisionPrompt(input: {
     `РЫНОК: режим=${m.regime || '?'} (${m.regimeTitleRu || ''}), событие=${m.primaryEvent || '?'} допустимыеНаправления=${m.allowedDirectionMode || '?'}`,
     `ширина рынка=${m.marketBreadthPct ?? '?'}% среднийATR=${m.avgAtrPct ?? '?'}% BTC24h=${m.btcChange24hPct ?? '?'}% ETH24h=${m.ethChange24hPct ?? '?'}% SOL24h=${m.solChange24hPct ?? '?'}%`,
     `заблокированные символы по политике дирижёра: ${(m.blockedSymbols || []).join(', ') || 'нет'}`,
+    (m.policyAdvisories && m.policyAdvisories.length > 0)
+      ? `ПРЕДУПРЕЖДЕНИЯ детерминированных фильтров по этому кандидату (учти при решении, но решение — за тобой): ${m.policyAdvisories.join('; ')}`
+      : 'предупреждений детерминированных фильтров по кандидату нет',
     `открыто позиций: ${m.openPositionsCount} (лимит ${m.maxConcurrentPositions ?? '?'})`,
     `новостной скор рынка=${m.marketNewsScore ?? '?'}`,
     '',
@@ -242,4 +246,110 @@ export function rememberConductorVerdict(
   if (cache.size > 500) {
     for (const [k, e] of cache) if (nowMs >= e.expiresAt) cache.delete(k);
   }
+}
+
+// Risk sizing by conductor confidence: a bare-minimum APPROVE risks half,
+// a confident one risks the bot's full budget.
+export function confidenceRiskMultiplier(confidence: number): number {
+  if (!Number.isFinite(confidence)) return 0.5;
+  if (confidence >= 0.8) return 1;
+  if (confidence >= 0.65) return 0.75;
+  return 0.5;
+}
+
+// Verdict journal with paper tracking: every fresh verdict is recorded and its
+// candidate is tracked virtually with the bot's SL/TP distances, so we can measure
+// whether REJECTs actually avoid losers and APPROVEs pick winners.
+export type ConductorPaperOutcome = 'OPEN' | 'TP' | 'SL' | 'EXPIRED';
+
+export interface ConductorJournalEntry {
+  id: string;
+  ts: number;
+  symbol: string;
+  side: 'LONG' | 'SHORT';
+  decision: 'APPROVE' | 'REJECT';
+  confidence: number;
+  reasonRu: string;
+  modelUsed?: string;
+  compositeScore: number;
+  entryPrice: number;
+  slDistancePct: number;
+  tpDistancePct: number;
+  outcome: ConductorPaperOutcome;
+  resolvedAt?: number;
+  exitPrice?: number;
+  pnlPct?: number;
+  bestPnlPct: number;
+  worstPnlPct: number;
+  policyAdvisory?: string;
+}
+
+export const CONDUCTOR_PAPER_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function paperPnlPct(side: 'LONG' | 'SHORT', entryPrice: number, price: number): number {
+  if (!(entryPrice > 0) || !(price > 0)) return 0;
+  const raw = ((price - entryPrice) / entryPrice) * 100;
+  return side === 'LONG' ? raw : -raw;
+}
+
+// Updates extremes and resolves the paper entry when TP/SL/TTL is hit.
+// Returns true when the entry became resolved on this tick.
+export function updatePaperEntry(entry: ConductorJournalEntry, price: number, nowMs: number): boolean {
+  if (entry.outcome !== 'OPEN') return false;
+  const pnl = paperPnlPct(entry.side, entry.entryPrice, price);
+  entry.bestPnlPct = Math.max(entry.bestPnlPct, pnl);
+  entry.worstPnlPct = Math.min(entry.worstPnlPct, pnl);
+  let outcome: ConductorPaperOutcome | null = null;
+  if (entry.tpDistancePct > 0 && pnl >= entry.tpDistancePct) outcome = 'TP';
+  else if (entry.slDistancePct > 0 && pnl <= -entry.slDistancePct) outcome = 'SL';
+  else if (nowMs - entry.ts >= CONDUCTOR_PAPER_TTL_MS) outcome = 'EXPIRED';
+  if (!outcome) return false;
+  entry.outcome = outcome;
+  entry.resolvedAt = nowMs;
+  entry.exitPrice = price;
+  entry.pnlPct = pnl;
+  return true;
+}
+
+export interface ConductorJournalSummary {
+  total: number;
+  approves: number;
+  rejects: number;
+  open: number;
+  resolved: number;
+  tpCount: number;
+  slCount: number;
+  expiredCount: number;
+  approveWinRatePct: number | null;
+  rejectWouldWinRatePct: number | null;
+  approveAvgPnlPct: number | null;
+  rejectAvgPnlPct: number | null;
+}
+
+export function summarizeConductorJournal(entries: ConductorJournalEntry[]): ConductorJournalSummary {
+  const stat = (decision: 'APPROVE' | 'REJECT') => {
+    const done = entries.filter((e) => e.decision === decision && e.outcome !== 'OPEN');
+    const wins = done.filter((e) => e.outcome === 'TP').length;
+    const pnls = done.filter((e) => typeof e.pnlPct === 'number').map((e) => e.pnlPct as number);
+    return {
+      winRatePct: done.length > 0 ? Number(((wins / done.length) * 100).toFixed(1)) : null,
+      avgPnlPct: pnls.length > 0 ? Number((pnls.reduce((a, b) => a + b, 0) / pnls.length).toFixed(2)) : null,
+    };
+  };
+  const ap = stat('APPROVE');
+  const rj = stat('REJECT');
+  return {
+    total: entries.length,
+    approves: entries.filter((e) => e.decision === 'APPROVE').length,
+    rejects: entries.filter((e) => e.decision === 'REJECT').length,
+    open: entries.filter((e) => e.outcome === 'OPEN').length,
+    resolved: entries.filter((e) => e.outcome !== 'OPEN').length,
+    tpCount: entries.filter((e) => e.outcome === 'TP').length,
+    slCount: entries.filter((e) => e.outcome === 'SL').length,
+    expiredCount: entries.filter((e) => e.outcome === 'EXPIRED').length,
+    approveWinRatePct: ap.winRatePct,
+    rejectWouldWinRatePct: rj.winRatePct,
+    approveAvgPnlPct: ap.avgPnlPct,
+    rejectAvgPnlPct: rj.avgPnlPct,
+  };
 }

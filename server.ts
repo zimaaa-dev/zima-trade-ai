@@ -340,6 +340,10 @@ import {
   createConductorVerdictCache,
   getCachedConductorVerdict,
   rememberConductorVerdict,
+  confidenceRiskMultiplier,
+  updatePaperEntry,
+  summarizeConductorJournal,
+  type ConductorJournalEntry,
   type ConductorVerdict,
   type ConductorCandidateInput,
   type ConductorMarketContextInput,
@@ -948,6 +952,7 @@ interface AppSystemState {
   closedTrades: ClosedTradeRecord[];
   walletLedger: WalletLedgerEntry[];
   xaiDecisions: XaiDecisionRecord[];
+  conductorJournal: ConductorJournalEntry[];
   telegramBot: TelegramBotRuntimeState;
   notifications: AppNotification[];
   virtualPortfolios: VirtualPortfolio[];
@@ -1106,6 +1111,7 @@ const systemState: AppSystemState = {
   closedTrades: initialClosedTrades,
   walletLedger: initialWalletLedger,
   xaiDecisions: initialXaiDecisions,
+  conductorJournal: [],
   activePositions: [],
   limitOrdersQueue: [],
   screenerSymbols: [
@@ -1416,6 +1422,7 @@ function buildPersistPayload() {
     parsedNewsFeed: systemState.parsedNewsFeed,
     botTradeLogs: systemState.botTradeLogs,
     xaiDecisions: systemState.xaiDecisions,
+    conductorJournal: (systemState.conductorJournal || []).slice(0, 300),
     exchangeOrders: (systemState.exchangeOrders || []).slice(0, 200),
     systemRecoveryLog: (systemState.systemRecoveryLog || []).slice(0, 40),
     unverifiedProtectionSymbols: systemState.unverifiedProtectionSymbols || [],
@@ -1837,6 +1844,11 @@ function loadPersistedState(): void {
             botName: sanitizeBotName(d.botId, d.botName),
             reasonSummary: sanitizeCleanText(d.reasonSummary),
           }));
+      }
+      if (Array.isArray(parsed.conductorJournal)) {
+        systemState.conductorJournal = parsed.conductorJournal
+          .filter((e: any) => e && typeof e.symbol === 'string' && typeof e.entryPrice === 'number')
+          .slice(0, 300);
       }
       if (Array.isArray(parsed.notifications)) {
         systemState.notifications = parsed.notifications.map((n: any) => ({
@@ -8248,6 +8260,7 @@ async function runBotEngineCycle() {
   try {
     await runWithHardTimeout(async () => {
       if (botCycleWatchdog.activeRunId !== cycleRunId) return;
+      await resolveConductorJournalPaper().catch(() => {});
 
     // 0. Keep live OKX positions & account state synchronized every <= 15s so correlation cap and duplicate guards never drift
     if (
@@ -9373,9 +9386,13 @@ async function runBotEngineCycle() {
             };
           }
           systemState.policyStats.totalChecks += 1;
-          if (!policyVerdict.allowed) {
-            if (policyVerdict.vetoSource === 'AI_POLICY') systemState.policyStats.blockedByAiPolicy += 1;
-            else if (policyVerdict.vetoSource === 'NEWS') systemState.policyStats.blockedByNews += 1;
+          if (!policyVerdict.allowed && policyVerdict.vetoSource === 'AI_POLICY') {
+            // Demoted from hard veto to advisory: the entry conductor receives the
+            // reason in its prompt and makes the final decision itself.
+            (cand as any).policyAdvisory = `${policyVerdict.reason || 'AI policy veto'}`.slice(0, 220);
+          }
+          if (!policyVerdict.allowed && policyVerdict.vetoSource !== 'AI_POLICY') {
+            if (policyVerdict.vetoSource === 'NEWS') systemState.policyStats.blockedByNews += 1;
             else if (policyVerdict.vetoSource === 'SETTINGS') systemState.policyStats.blockedBySettings += 1;
             else systemState.policyStats.blockedByRules += 1;
             systemState.policyStats.lastBlockedReason = `${side} ${cand.symbol}: ${policyVerdict.reason || 'policy veto'}`.slice(0, 180);
@@ -9766,7 +9783,7 @@ async function runBotEngineCycle() {
         // Variant 3 Trend-Grid Safe Leverage: strictly bounded to 3x - 5x (default 4x)
         const botLeverage = Math.max(3, Math.min(5, Number(actingBot.leverage) || 4));
         const baseBotRiskPct = Math.max(0.5, Math.min(1.05, Number(actingBot.riskPerTradePct) || 0.95));
-        const botRiskPct = Number(
+        let botRiskPct = Number(
           Math.max(0.45, baseBotRiskPct * effectiveBotSession.riskMultiplier * cycleDdCtrl.riskMultiplier).toFixed(2)
         );
 
@@ -9809,12 +9826,36 @@ async function runBotEngineCycle() {
               primaryEvent: systemState.currentAiConductorDecision?.primaryEvent ?? null,
               allowedDirectionMode: systemState.currentAiConductorDecision?.allowedDirectionMode ?? null,
               blockedSymbols: systemState.currentAiConductorDecision?.blockedSymbols ?? [],
+              policyAdvisories: (bestCandidate as any).policyAdvisory ? [String((bestCandidate as any).policyAdvisory)] : [],
               marketNewsScore: liveNewsForGate.marketNewsScore,
               strongestNews: [...sameSymbolNews, ...otherNews].slice(0, 8),
               openPositionsCount: systemState.activePositions.length,
               maxConcurrentPositions: actingBot.maxConcurrentPositions ?? null,
             }
           );
+          // Journal every fresh verdict and paper-track the candidate with the bot's
+          // SL/TP distances — this measures whether REJECTs avoid losers (see summary).
+          if (verdict && !verdict.fromCache) {
+            systemState.conductorJournal.unshift({
+              id: xaiId,
+              ts: Date.now(),
+              symbol: targetSymbol,
+              side,
+              decision: verdict.decision,
+              confidence: verdict.confidence,
+              reasonRu: verdict.reasonRu,
+              modelUsed: verdict.modelUsed || verdict.rawSource,
+              compositeScore: evalResult.compositeScore,
+              entryPrice: side === 'LONG' ? bestAsk : bestBid,
+              slDistancePct: evalResult.slDistancePct,
+              tpDistancePct: evalResult.slDistancePct * (Number(actingBot.tpSlRatio) || 1.9),
+              outcome: 'OPEN',
+              bestPnlPct: 0,
+              worstPnlPct: 0,
+              policyAdvisory: (bestCandidate as any).policyAdvisory || undefined,
+            });
+            if (systemState.conductorJournal.length > 300) systemState.conductorJournal.pop();
+          }
           if (!verdictAllowsTrade(verdict, { symbol: targetSymbol, side })) {
             const gateReason = verdict
               ? `Дирижёр отклонил вход (${verdict.decision}, уверенность ${verdict.confidence.toFixed(2)}): ${verdict.reasonRu}`
@@ -9860,6 +9901,11 @@ async function runBotEngineCycle() {
             savePersistedState();
             return;
           }
+          // Size by conductor confidence: bare-minimum APPROVE risks half the budget.
+          const riskMult = confidenceRiskMultiplier(verdict!.confidence);
+          if (riskMult < 1) {
+            botRiskPct = Number(Math.max(0.45, botRiskPct * riskMult).toFixed(2));
+          }
           addBotLog({
             botId: actingBot.agentId,
             botName: actingBot.name,
@@ -9867,7 +9913,7 @@ async function runBotEngineCycle() {
             symbol: targetSymbol,
             side,
             price: side === 'LONG' ? bestAsk : bestBid,
-            message: `Дирижёр одобрил вход: уверенность ${verdict!.confidence.toFixed(2)} (${verdict!.modelUsed || verdict!.rawSource || 'llm'}). ${verdict!.reasonRu}`,
+            message: `Дирижёр одобрил вход: уверенность ${verdict!.confidence.toFixed(2)} (${verdict!.modelUsed || verdict!.rawSource || 'llm'}), риск ${botRiskPct}% (x${riskMult}). ${verdict!.reasonRu}`,
             rttMs: systemState.pings.okx,
           });
         }
@@ -10377,6 +10423,8 @@ app.get('/api/bots/state', (_req: Request, res: Response) => {
     xaiDecisions: systemState.xaiDecisions.slice(0, 40),
     activePositionsCount: systemState.activePositions.length,
     policyStats: systemState.policyStats,
+    conductorJournal: summarizeConductorJournal(systemState.conductorJournal || []),
+    conductorJournalRecent: (systemState.conductorJournal || []).slice(0, 20),
     recalibrationStats: computeRecalibrationStats(),
     aiPolicySummary: {
       primaryEvent: syncedPrimaryEvent,
@@ -10867,6 +10915,32 @@ function buildAiConductorStatusPayload(snapshotOverride?: MarketSnapshotForAi): 
 
 const conductorVerdictCache = createConductorVerdictCache();
 
+let lastConductorJournalResolveAt = 0;
+// Paper-resolves open journal entries against OKX public tickers (throttled 30s).
+async function resolveConductorJournalPaper(): Promise<void> {
+  const now = Date.now();
+  if (now - lastConductorJournalResolveAt < 30_000) return;
+  lastConductorJournalResolveAt = now;
+  const open = (systemState.conductorJournal || []).filter((e) => e.outcome === 'OPEN');
+  if (open.length === 0) return;
+  const symbols = [...new Set(open.map((e) => e.symbol))].slice(0, 20);
+  let changed = false;
+  for (const symbol of symbols) {
+    try {
+      const instId = symbol.replace(/USDT$/, '-USDT-SWAP');
+      const r = await fetchOkxPublicJson(`/api/v5/market/ticker?instId=${instId}`);
+      const last = Number(r.data?.data?.[0]?.last);
+      if (!(last > 0)) continue;
+      for (const e of open) {
+        if (e.symbol === symbol && updatePaperEntry(e, last, now)) changed = true;
+      }
+    } catch {
+      // next cycle retries
+    }
+  }
+  if (changed) savePersistedState();
+}
+
 async function runConductorEntryVerdict(
   candidate: ConductorCandidateInput,
   market: ConductorMarketContextInput
@@ -11010,9 +11084,11 @@ export async function runAiConductorCycle(options?: {
       });
     }
     const liveManageableAgents = systemState.agents.filter((a) => a.mode !== 'SHADOW');
-    const applied = contractValidation.valid
-      ? applyConductorDecisionToAgents(liveManageableAgents, decision)
-      : { mutatedIds: [] as string[] };
+    // Periodic conductor no longer mutates agent risk/TP params: the entry
+    // conductor is the sole trader, and parameter drift fought its verdicts.
+    void liveManageableAgents;
+    void contractValidation;
+    const applied = { mutatedIds: [] as string[] };
     systemState.lastAiConductorRunAt = decision.timestamp;
     systemState.currentAiConductorDecision = decision;
     lastSyncedMarketEvent = {
