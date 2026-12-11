@@ -1,15 +1,76 @@
 @import "tailwindcss";
 
-@layer base {
-  :root {
-    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  }
+/*
+ * ZimaTrade design system — "private trading desk"
+ * Warm graphite neutrals, one gold accent (remapped cyan scale),
+ * color reserved for meaning: emerald = positive, rose = danger, amber = caution.
+ */
+@theme {
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
+  --color-slate-50: #f5f5f0;
+  --color-slate-100: #edeDE6;
+  --color-slate-200: #deded6;
+  --color-slate-300: #c4c4bc;
+  --color-slate-400: #9c9c93;
+  --color-slate-500: #76766e;
+  --color-slate-600: #4c4c46;
+  --color-slate-700: #2e2e2a;
+  --color-slate-800: #1d1d1a;
+  --color-slate-900: #141412;
+  --color-slate-950: #0a0a09;
+
+  /* Accent: gold (occupies the old cyan scale everywhere) */
+  --color-cyan-50: #fef9e9;
+  --color-cyan-100: #fbf0d3;
+  --color-cyan-200: #f8e3b0;
+  --color-cyan-300: #f2ce84;
+  --color-cyan-400: #e8b34b;
+  --color-cyan-500: #d99e2b;
+  --color-cyan-600: #b98324;
+  --color-cyan-700: #96681e;
+  --color-cyan-800: #57451c;
+  --color-cyan-900: #3a2e14;
+  --color-cyan-950: #241b0c;
+
+  /* De-saturated secondary hues -> warm neutrals */
+  --color-indigo-200: #d8d8ce;
+  --color-indigo-300: #bcbcb0;
+  --color-indigo-400: #9c9c93;
+  --color-indigo-500: #83837a;
+  --color-indigo-600: #66665e;
+
+  --color-purple-200: #ddd5c8;
+  --color-purple-300: #c6bba9;
+  --color-purple-400: #aa9d89;
+  --color-purple-500: #8f8271;
+  --color-purple-600: #736655;
+
+  --color-sky-300: #c3c9cd;
+  --color-sky-400: #a7b0b5;
+  --color-sky-500: #8a959c;
+
+  --color-blue-300: #c3c9cd;
+  --color-blue-400: #a7b0b5;
+  --color-blue-500: #8a959c;
+  --color-blue-600: #6e7a83;
+
+  /* Softer semantic hues */
+  --color-emerald-300: #8fd8ae;
+  --color-emerald-400: #4fc98d;
+  --color-emerald-500: #35ab76;
+
+  --color-rose-300: #f0a3a8;
+  --color-rose-400: #e06c75;
+  --color-rose-500: #c9505a;
+}
+
+@layer base {
   html, body {
     font-family: var(--font-sans);
-    background-color: #070a12;
-    color: #f1f5f9;
+    background-color: #0a0a09;
+    color: #edeDE6;
     letter-spacing: -0.01em;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -20,6 +81,16 @@
   code, pre, .font-mono {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background: rgba(217, 158, 43, 0.28);
+    color: #fff8e6;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgba(232, 179, 75, 0.55);
+    outline-offset: 2px;
   }
 }
 
@@ -32,7 +103,6 @@
   display: none;
 }
 
-/* Sleek minimalist scrollbars */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
@@ -43,10 +113,10 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.16);
+  background: rgba(156, 156, 147, 0.18);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.32);
+  background: rgba(156, 156, 147, 0.34);
 }

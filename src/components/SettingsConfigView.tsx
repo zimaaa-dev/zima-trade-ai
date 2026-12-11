@@ -488,7 +488,7 @@ export const SettingsConfigView: React.FC = () => {
   };
 
   return (
-    <div className="p-3 sm:p-4 space-y-6 max-w-[1600px] mx-auto font-sans overflow-x-hidden">
+    <div className="px-3 sm:px-5 py-5 space-y-5 w-full max-w-[1600px] mx-auto font-sans overflow-x-hidden">
       {/* Telegram Bot @zimatradeai_bot Notification Center */}
       <div className="bg-slate-900/95 border border-cyan-500/40 rounded-2xl p-4 sm:p-6 shadow-xl space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">

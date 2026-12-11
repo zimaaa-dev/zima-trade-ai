@@ -375,7 +375,7 @@ export const UpdatesManagerView: React.FC = () => {
   const git = status?.githubSync;
 
   return (
-    <div className="p-4 space-y-6 max-w-[1600px] mx-auto font-sans">
+    <div className="px-3 sm:px-5 py-5 space-y-5 w-full max-w-[1600px] mx-auto font-sans">
       {/* Toast Notification */}
       {notification && (
         <div
@@ -405,7 +405,7 @@ export const UpdatesManagerView: React.FC = () => {
       {/* ========================================================================== */}
       {/* PRIMARY CARD: LIVE GITHUB REPOSITORY SYNC & 1-CLICK UPDATE CENTER          */}
       {/* ========================================================================== */}
-      <div className="bg-gradient-to-br from-[#0B1120] via-[#0F172A] to-[#090D16] border border-cyan-500/30 rounded-2xl p-5 sm:p-6 shadow-2xl relative overflow-hidden">
+      <div className="bg-gradient-to-br from-[#0A0A09] via-[#121210] to-[#0A0A09] border border-cyan-500/30 rounded-2xl p-5 sm:p-6 shadow-2xl relative overflow-hidden">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2.5">

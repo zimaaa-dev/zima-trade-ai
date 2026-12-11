@@ -454,7 +454,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
           {/* Backdrop Click */}
           <div className="absolute inset-0" onClick={onClose} />
 
-          <div className="relative w-full max-w-md h-full bg-[#070A12] border-l border-white/[0.08] shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-200">
+          <div className="relative w-full max-w-md h-full bg-[#0A0A09] border-l border-white/[0.08] shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-200">
             {/* Header */}
             <div className="p-4 border-b border-white/[0.08] flex items-center justify-between gap-3 bg-slate-950/80">
               <div className="flex items-center gap-2.5">

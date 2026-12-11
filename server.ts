@@ -55,7 +55,6 @@ export function isValidTelegramChatId(chatId?: string): boolean {
 // 2. Scan and auto-load keys from real .env files only (never from .env.example)
 function loadEnvFromFiles() {
   const candidates = [
-    path.resolve(process.cwd(), 'zima_trade_ai', '.env'),
     path.resolve(process.cwd(), '.env'),
   ];
   for (const filePath of candidates) {
@@ -334,6 +333,14 @@ import {
   type MarketEventKey,
   type AiAllowedDirectionMode,
 } from './src/lib/ai-strategy-conductor.ts';
+import {
+  buildConductorDecisionPrompt,
+  parseConductorVerdict,
+  verdictAllowsTrade,
+  type ConductorVerdict,
+  type ConductorCandidateInput,
+  type ConductorMarketContextInput,
+} from './src/lib/conductor-decider.ts';
 import {
   DEFAULT_OKX_SWAP_INSTRUMENTS,
   buildOkxInstrumentRules,
@@ -823,19 +830,42 @@ process.on('unhandledRejection', (reason) => {
 });
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
+const PROD_NODE_URL = (process.env.PROD_NODE_URL || '').replace(/\/+$/, '');
+const SERVICE_SECRET = (process.env.ZIMA_SERVICE_SECRET || process.env.WATCHDOG_SECRET || '').trim();
 
 app.use(express.json());
 
-// Permissive CORS middleware for direct IP access, tunnels, and reverse proxies
-app.use((_req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-zima-session');
-  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  if (_req.method === 'OPTIONS') {
-    return res.sendStatus(200);
+// CORS: same-origin + explicit CORS_ORIGINS + localhost dev. Never '*': API can trade and store keys.
+app.use((req, res, next) => {
+  const origin = String(req.headers.origin || '');
+  const extra = (process.env.CORS_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean);
+  const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  if (origin && (isLocalhost || extra.includes(origin))) {
+    res.header('Access-Control-Allow-Origin', origin);
+    res.header('Vary', 'Origin');
   }
+  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, x-zima-session, x-zima-service');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  if (req.method === 'OPTIONS') return res.sendStatus(200);
   next();
+});
+
+// Auth middleware: every /api route requires a session token (header x-zima-session)
+// or the server-to-server service secret (x-zima-service), unless auth is explicitly disabled
+// in settings (requireAuth=false) or the route is in the public set below.
+const PUBLIC_API_PATHS = new Set([
+  '/api/auth/status', '/api/auth/login', '/api/auth/setup-initial',
+  '/api/system/health', '/api/telegram/webhook',
+]);
+app.use('/api', (req, res, next) => {
+  if (PUBLIC_API_PATHS.has(req.path) || req.method === 'OPTIONS') return next();
+  if (typeof authState !== 'undefined' && authState && authState.requireAuth === false) return next();
+  const sessionToken = req.headers['x-zima-session'];
+  if (typeof sessionToken === 'string' && verifySessionToken(sessionToken)) return next();
+  const serviceHeader = req.headers['x-zima-service'];
+  if (SERVICE_SECRET && typeof serviceHeader === 'string' && serviceHeader === SERVICE_SECRET) return next();
+  return res.status(401).json({ error: 'Unauthorized: session token required' });
 });
 
 // In-Memory System State
@@ -854,7 +884,7 @@ export interface BotLogEntry {
 }
 
 interface AppSystemState {
-  mode: 'SHADOW' | 'LIVE';
+  mode: 'LIVE';
   activeExchange: 'BYBIT' | 'OKX';
   okxDemoTrading: boolean;
   okxPosMode: OkxPositionMode;
@@ -993,7 +1023,7 @@ function buildDefaultAgentFromSpec(spec: StrategySeedSpec) {
     strategyFamily: spec.strategyFamily,
     preferredEvents: [...spec.preferredEvents],
     directionBias: spec.directionBias,
-    mode: (spec.defaultMode || 'LIVE') as 'LIVE' | 'SHADOW' | 'QUARANTINE' | 'DISABLED',
+    mode: ((spec.defaultMode === 'SHADOW' ? 'LIVE' : spec.defaultMode) || 'LIVE') as 'LIVE' | 'QUARANTINE' | 'DISABLED',
     sha256: computeBrainSha256(spec.agentId, brain.weights, 1),
     tradesCount: 0,
     profitFactor: 1.5,
@@ -1015,7 +1045,7 @@ function buildDefaultAgentFromSpec(spec: StrategySeedSpec) {
 }
 
 const systemState: AppSystemState = {
-  mode: 'SHADOW',
+  mode: 'LIVE',
   activeExchange: 'OKX',
   okxDemoTrading: process.env.OKX_DEMO_TRADING !== 'false',
   okxPosMode: 'net_mode',
@@ -1575,13 +1605,8 @@ function loadPersistedState(): void {
       } else {
         systemState.tradingCapitalCapUsdt = systemState.okxDemoTrading !== false ? 300.0 : null;
       }
-      if (parsed.mode === 'LIVE' || parsed.mode === 'SHADOW') {
-        const hasKeys =
-          systemState.activeExchange === 'OKX'
-            ? areOkxKeysConfigured()
-            : isKeyValid(process.env.BYBIT_API_KEY) && isKeyValid(process.env.BYBIT_API_SECRET);
-        systemState.mode = parsed.mode === 'LIVE' && hasKeys ? 'LIVE' : 'SHADOW';
-      }
+      // Single LIVE mode: saved SHADOW is migrated; missing keys are handled by entry gates, not a mode demotion.
+      systemState.mode = 'LIVE';
       const isLegacy10k =
         !parsed.migratedToOkxDefault &&
         hasLegacySeeds &&
@@ -2092,10 +2117,10 @@ function loadPersistedState(): void {
           ).length;
           const realOnlineUpdatesCount = cleanHistory.length - realEpochsCount;
 
-          const resolvedMode: 'LIVE' | 'SHADOW' | 'QUARANTINE' | 'DISABLED' =
-            saved.mode === 'SHADOW' || saved.mode === 'LIVE' || saved.mode === 'QUARANTINE' || saved.mode === 'DISABLED'
+          const resolvedMode: 'LIVE' | 'QUARANTINE' | 'DISABLED' =
+            saved.mode === 'QUARANTINE' || saved.mode === 'DISABLED'
               ? saved.mode
-              : spec.defaultMode || 'LIVE';
+              : 'LIVE'; // SHADOW agents migrated to LIVE (single mode)
 
           const realAgentTrades = systemState.closedTrades.filter(
             (t) => t.botId === defaultAgent.agentId
@@ -2150,10 +2175,7 @@ function loadPersistedState(): void {
               typeof saved.dynamicScreenerScan === 'boolean'
                 ? saved.dynamicScreenerScan
                 : spec.dynamicScreenerScan,
-            tradesCount:
-              resolvedMode === 'SHADOW'
-                ? Math.max(realAgentTrades.length, shadowAgentTrades.length)
-                : realAgentTrades.length,
+            tradesCount: realAgentTrades.length,
             virtualBalance:
               isLegacy10k || typeof saved.virtualBalance !== 'number' || saved.virtualBalance > 500
                 ? 20.0
@@ -2259,7 +2281,7 @@ export function isProductionNode(): boolean {
     for (const iface of Object.values(nets)) {
       if (!iface) continue;
       for (const addr of iface) {
-        if (addr.address === '194.113.34.230' || addr.address === '10.0.0.5') {
+        if ((process.env.OWN_PUBLIC_IP && addr.address === process.env.OWN_PUBLIC_IP) || addr.address === '10.0.0.5') {
           return true;
         }
       }
@@ -2275,7 +2297,7 @@ export function getServerNodeLabel(): string {
     return process.env.SERVER_LABEL.trim();
   }
   if (isProductionNode()) {
-    return 'VPS 194.113.34.230';
+    return process.env.SERVER_LABEL || 'prod-node';
   }
   return `DEV ${os.hostname().slice(0, 16)}`;
 }
@@ -3075,7 +3097,6 @@ function buildTelegramCommandReply(
     systemState.killSwitchAutoTriggered = false;
     systemState.killSwitchTriggeredAt = Date.now();
     systemState.killSwitchTriggerReason = `Активирован через Telegram (${firstName}, ${chatIdStr})`;
-    if (systemState.mode === 'LIVE') systemState.mode = 'SHADOW';
     savePersistedState();
     return {
       html: `🚨 <b>АВАРИЙНЫЙ СТОП-КРАН АКТИВИРОВАН!</b>\nНовые ордера заблокированы Риск-Файрволом.`,
@@ -3228,15 +3249,17 @@ async function pollTelegramUpdates(): Promise<{ newSubscribers: number; processe
   }
 }
 
-// Companion European Relay Bridge for Production Server (http://194.113.34.230:3000)
+// Companion European Relay Bridge for Production Server (PROD_NODE_URL)
 // Ensures 100% Telegram delivery & subscriber sync even if Cloud.ru blocks direct api.telegram.org
 async function runProductionTelegramRelayBridge(): Promise<void> {
   if (isProductionNode()) return; // Production node does not relay to itself
-  const prodBase = 'http://194.113.34.230:3000';
+  const prodBase = PROD_NODE_URL;
+  if (!prodBase) return; // relay disabled: set PROD_NODE_URL on the companion node
   const token = systemState.telegramBot.botToken || DEFAULT_TG_BOT_TOKEN;
 
   try {
     const statusRes = await fetch(`${prodBase}/api/telegram/status`, {
+        headers: SERVICE_SECRET ? { 'x-zima-service': SERVICE_SECRET } : {},
       signal: AbortSignal.timeout(3000),
     }).catch(() => null);
     if (!statusRes || !statusRes.ok) return;
@@ -3257,7 +3280,7 @@ async function runProductionTelegramRelayBridge(): Promise<void> {
       if (isValidTelegramChatId(localSub.chatId) && !prodSubs.some((ps) => ps.chatId === localSub.chatId)) {
         await fetch(`${prodBase}/api/telegram/config`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { ...(SERVICE_SECRET ? { 'x-zima-service': SERVICE_SECRET } : {}), 'Content-Type': 'application/json' },
           body: JSON.stringify({ enabled: true, chatId: localSub.chatId }),
           signal: AbortSignal.timeout(3000),
         }).catch(() => null);
@@ -3281,7 +3304,7 @@ async function runProductionTelegramRelayBridge(): Promise<void> {
       if (updRes.ok && Array.isArray(updRes.data?.result) && updRes.data.result.length > 0) {
         const [prodHealthRes, prodPosRes] = await Promise.all([
           fetch(`${prodBase}/api/system/health`, { signal: AbortSignal.timeout(2500) }).catch(() => null),
-          fetch(`${prodBase}/api/positions`, { signal: AbortSignal.timeout(2500) }).catch(() => null),
+          fetch(`${prodBase}/api/positions`, { headers: SERVICE_SECRET ? { 'x-zima-service': SERVICE_SECRET } : {}, signal: AbortSignal.timeout(2500) }).catch(() => null),
         ]);
         const prodHealth = prodHealthRes?.ok ? await prodHealthRes.json().catch(() => null) : null;
         const prodPosData = prodPosRes?.ok ? await prodPosRes.json().catch(() => null) : null;
@@ -3303,7 +3326,7 @@ async function runProductionTelegramRelayBridge(): Promise<void> {
               const dndRes = setTelegramDnd(mins, chatIdStr);
               await fetch(`${prodBase}/api/telegram/dnd`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { ...(SERVICE_SECRET ? { 'x-zima-service': SERVICE_SECRET } : {}), 'Content-Type': 'application/json' },
                 body: JSON.stringify({ durationMinutes: mins, chatId: chatIdStr }),
                 signal: AbortSignal.timeout(3000),
               }).catch(() => null);
@@ -3316,8 +3339,8 @@ async function runProductionTelegramRelayBridge(): Promise<void> {
               }
 
               const replyHtml = dndRes.active
-                ? `🌙 <b>Режим «Не беспокоить» на боевом сервере (194.113.34.230) включен!</b>\n\nСтатус: ${formatDndRemainingText(dndRes.dndUntil)}\n\n<i>Торговые уведомления приостановлены. Аварийный Стоп-Кран остается активным.</i>`
-                : `🔔 <b>Режим «Не беспокоить» снят!</b>\n\nВсе уведомления с боевого сервера (194.113.34.230) снова активны.`;
+                ? `🌙 <b>Режим «Не беспокоить» на боевом сервере включен!</b>\n\nСтатус: ${formatDndRemainingText(dndRes.dndUntil)}\n\n<i>Торговые уведомления приостановлены. Аварийный Стоп-Кран остается активным.</i>`
+                : `🔔 <b>Режим «Не беспокоить» снят!</b>\n\nВсе уведомления с боевого сервера (prod-node) снова активны.`;
 
               await callTelegramApi(token, 'sendMessage', {
                 chat_id: chatIdStr,
@@ -3338,7 +3361,7 @@ async function runProductionTelegramRelayBridge(): Promise<void> {
           // Register subscriber on Production Server immediately!
           await fetch(`${prodBase}/api/telegram/config`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { ...(SERVICE_SECRET ? { 'x-zima-service': SERVICE_SECRET } : {}), 'Content-Type': 'application/json' },
             body: JSON.stringify({ enabled: true, chatId: chatIdStr }),
             signal: AbortSignal.timeout(3000),
           }).catch(() => null);
@@ -3372,14 +3395,14 @@ async function runProductionTelegramRelayBridge(): Promise<void> {
             const cap = prodHealth?.capitalUsdt ?? 10;
             const realPnl = prodHealth?.totalRealizedPnlUsdt ?? 0;
             const eq = (cap + realPnl).toFixed(2);
-            const modeStr = prodHealth?.mode || 'SHADOW';
+            const modeStr = prodHealth?.mode || 'LIVE';
             const dndText = formatDndRemainingText(systemState.telegramBot.dndUntil);
 
             let replyHtml = '';
             let replyMarkup: Record<string, any> = getTelegramReplyKeyboard();
 
             if (cmd === '/start' || cmd === '/menu') {
-              replyHtml = `✅ <b>Боевой сервер ZimaTrade (194.113.34.230) подключен!</b>\n\nВаш Chat ID: <code>${chatIdStr}</code> привязан к боевому ядру.\n\n💰 <b>Баланс портфеля:</b> $${eq} USDT\n📊 <b>Активных позиций:</b> ${prodPositions.length}\n⚙️ <b>Режим:</b> ${modeStr === 'LIVE' ? 'LIVE (Боевой)' : 'SHADOW (Форвард-тест L2)'}\n🔔 <b>Уведомления:</b> ${dndText}\n\nИспользуйте <b>кнопочное меню внизу экрана</b> или команды:\n/status — Баланс и PnL (сегодня, неделя, месяц)\n/report — Итоговый отчет PnL\n/positions — Открытые сделки на сервере\n/bots — Статистика стратегий\n/dnd — Режим «Не беспокоить» на N времени\n/kill — Аварийный Стоп-Кран`;
+              replyHtml = `✅ <b>Боевой сервер ZimaTrade (prod-node) подключен!</b>\n\nВаш Chat ID: <code>${chatIdStr}</code> привязан к боевому ядру.\n\n💰 <b>Баланс портфеля:</b> $${eq} USDT\n📊 <b>Активных позиций:</b> ${prodPositions.length}\n⚙️ <b>Режим:</b> ${modeStr === 'LIVE' ? 'LIVE (Боевой)' : 'SHADOW (Форвард-тест L2)'}\n🔔 <b>Уведомления:</b> ${dndText}\n\nИспользуйте <b>кнопочное меню внизу экрана</b> или команды:\n/status — Баланс и PnL (сегодня, неделя, месяц)\n/report — Итоговый отчет PnL\n/positions — Открытые сделки на сервере\n/bots — Статистика стратегий\n/dnd — Режим «Не беспокоить» на N времени\n/kill — Аварийный Стоп-Кран`;
             } else if (cmd === '/status' || cmd === '/balance' || cmd === '/report' || cmd === '/pnl') {
               const pPeriod = prodHealth?.periodPnl;
               const periodBlock = pPeriod
@@ -3396,7 +3419,7 @@ async function runProductionTelegramRelayBridge(): Promise<void> {
               const pRecalLine = pRecal
                 ? `\n• <b>Новая калибровка TP:</b> ${pRecal.tradesCount} сд. · WR ${Number(pRecal.winRatePct || 0).toFixed(0)}% · ${formatSignedUsdt(Number(pRecal.netPnlUsdt || 0))} USDT`
                 : '';
-              replyHtml = `📊 <b>Статус боевого сервера (194.113.34.230)</b>\n\n• Баланс: <b>$${eq} USDT</b> (Плавающий: <b>${formatSignedUsdt(floating)}</b>)\n• Общий PnL: <b>${formatSignedUsdt(Number(realPnl))} USDT</b>\n\n${periodBlock}${pPolicyLine}${pRecalLine}\n\n• Открытых сделок: <b>${prodPositions.length}</b>\n• Стоп-Кран: <b>${prodHealth?.isKillSwitchActive ? '🚨 АКТИВЕН' : '🟢 НОРМА'}</b>\n• Режим тишины (DND): ${dndText}`;
+              replyHtml = `📊 <b>Статус боевого сервера (prod-node)</b>\n\n• Баланс: <b>$${eq} USDT</b> (Плавающий: <b>${formatSignedUsdt(floating)}</b>)\n• Общий PnL: <b>${formatSignedUsdt(Number(realPnl))} USDT</b>\n\n${periodBlock}${pPolicyLine}${pRecalLine}\n\n• Открытых сделок: <b>${prodPositions.length}</b>\n• Стоп-Кран: <b>${prodHealth?.isKillSwitchActive ? '🚨 АКТИВЕН' : '🟢 НОРМА'}</b>\n• Режим тишины (DND): ${dndText}`;
             } else if (cmd === '/positions') {
               if (prodPositions.length === 0) {
                 replyHtml = `📭 <b>На боевом сервере сейчас нет открытых позиций.</b> Алгоритмы сканируют стакан L2 Bybit и OKX.`;
@@ -3405,7 +3428,7 @@ async function runProductionTelegramRelayBridge(): Promise<void> {
                   (p: any, idx: number) =>
                     `${idx + 1}. <b>${p.symbol}</b> [${p.side} ${p.leverage}x · ${(p.exchange || 'bybit').toUpperCase()}] · Вход: $${p.entryVwap} → Текущая: $${p.currentPrice} · PnL: <b>${p.unrealizedPnl >= 0 ? '+' : ''}$${Number(p.unrealizedPnl).toFixed(2)}</b> (SL: $${p.slPrice}${p.isBreakEven ? ' БУ' : ''})`
                 );
-                replyHtml = `📈 <b>Открытые позиции на 194.113.34.230 (${prodPositions.length}):</b>\n\n${lines.join('\n')}`;
+                replyHtml = `📈 <b>Открытые позиции на prod-node (${prodPositions.length}):</b>\n\n${lines.join('\n')}`;
               }
             } else if (cmd === '/dnd' || cmd === '/mute' || cmd === '/snooze') {
               if (arg) {
@@ -3414,7 +3437,7 @@ async function runProductionTelegramRelayBridge(): Promise<void> {
                   const dndRes = setTelegramDnd(mins, chatIdStr);
                   await fetch(`${prodBase}/api/telegram/dnd`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { ...(SERVICE_SECRET ? { 'x-zima-service': SERVICE_SECRET } : {}), 'Content-Type': 'application/json' },
                     body: JSON.stringify({ durationMinutes: mins, chatId: chatIdStr }),
                     signal: AbortSignal.timeout(3000),
                   }).catch(() => null);
@@ -3432,11 +3455,11 @@ async function runProductionTelegramRelayBridge(): Promise<void> {
             } else if (cmd === '/kill') {
               await fetch(`${prodBase}/api/kill-switch/trigger`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { ...(SERVICE_SECRET ? { 'x-zima-service': SERVICE_SECRET } : {}), 'Content-Type': 'application/json' },
                 body: JSON.stringify({ reason: `Активирован через Telegram /kill (${chatIdStr})` }),
                 signal: AbortSignal.timeout(3000),
               }).catch(() => null);
-              replyHtml = `🚨 <b>АВАРИЙНЫЙ СТОП-КРАН НА 194.113.34.230 АКТИВИРОВАН!</b>`;
+              replyHtml = `🚨 <b>АВАРИЙНЫЙ СТОП-КРАН НА PROD-NODE АКТИВИРОВАН!</b>`;
             } else {
               const fallback = buildTelegramCommandReply(text, chatIdStr, 'Оператор');
               replyHtml = fallback?.html || '';
@@ -3481,7 +3504,7 @@ async function runProductionTelegramRelayBridge(): Promise<void> {
         }
 
         if (m.status === 'API_ERROR' || m.deliveredCount === 0) {
-          const relayHtml = `<b>${sanitizeCleanText(m.title || '🔔 Уведомление ZimaTrade')}</b>\n\n${sanitizeCleanText(m.textPreview || '')}\n\n<code>ZimaTrade · 194.113.34.230 · @zimatradeai_bot</code>`;
+          const relayHtml = `<b>${sanitizeCleanText(m.title || '🔔 Уведомление ZimaTrade')}</b>\n\n${sanitizeCleanText(m.textPreview || '')}\n\n<code>ZimaTrade · prod-node · @zimatradeai_bot</code>`;
           for (const sub of prodSubs) {
             if (!bypassDnd && isTelegramDndActive(sub)) continue;
             await callTelegramApi(token, 'sendMessage', {
@@ -6362,7 +6385,7 @@ function buildFullSystemHealthPayload() {
         name: 'Node A: web-app-prod (Cloud.ru ru.AZ-1)',
         host: 'web-app-prod',
         zone: 'ru.AZ-1',
-        public_ip: '194.113.34.230',
+        public_ip: process.env.OWN_PUBLIC_IP || null,
         internal_ip: '10.0.0.5',
         os: 'Ubuntu 24.04 LTS',
         vcpu: '2 vCPU (oversubscription 1:10)',
@@ -6828,9 +6851,9 @@ app.get('/api/system/cloudflare', (_req: Request, res: Response) => {
     isRunning,
     tunnelUrl: tunnelUrl || 'https://stories-feof-trains-chip.trycloudflare.com',
     watchdogConfig: {
-      workerDir: 'zima_trade_ai/watchdog_cf',
+      workerDir: '(cloudflare dashboard)',
       cronInterval: '60s',
-      healthUrl: 'http://194.113.34.230:3000/api/system/health',
+      healthUrl: PROD_NODE_URL ? `${PROD_NODE_URL}/api/system/health` : null,
       bybitProxyPath: '/bybit/v5/',
       telegramProxyPath: '/telegram/bot',
     },
@@ -6839,8 +6862,8 @@ app.get('/api/system/cloudflare', (_req: Request, res: Response) => {
 
 app.post('/api/system/mode', async (req: Request, res: Response) => {
   const { mode } = req.body;
-  if (mode !== 'SHADOW' && mode !== 'LIVE') {
-    res.status(400).json({ error: 'Mode must be SHADOW or LIVE' });
+  if (mode !== 'LIVE') {
+    res.status(400).json({ error: 'Single LIVE mode: SHADOW was removed' });
     return;
   }
   if (mode === 'LIVE' && systemState.isKillSwitchActive) {
@@ -6923,9 +6946,6 @@ app.post('/api/kill-switch/trigger', (req: Request, res: Response) => {
   systemState.killSwitchAutoTriggered = false;
   systemState.killSwitchTriggeredAt = Date.now();
   systemState.killSwitchTriggerReason = reason || 'Manual Emergency Trigger from Terminal';
-  if (systemState.mode === 'LIVE') {
-    systemState.mode = 'SHADOW';
-  }
   emitAppNotification({
     category: 'KILL_SWITCH',
     severity: 'CRITICAL',
@@ -8044,6 +8064,15 @@ function computeLiveNewsContext(nowTs = Date.now()): {
   criticalRiskSymbols: string[];
   bySymbol: Record<string, { score: number; hasCriticalRisk: boolean; criticalTag?: string }>;
   summaryItems: MarketNewsSummaryItem[];
+  strongestItems: Array<{
+    symbol: string;
+    sentiment: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+    sentimentScore: number;
+    strength: number;
+    headline: string;
+    sourceHandle: string;
+    ageMinutes: number;
+  }>;
 } {
   const maxAgeMs = 6 * 3600 * 1000;
   const allFresh6h = (systemState.parsedNewsFeed || []).filter(
@@ -8051,11 +8080,11 @@ function computeLiveNewsContext(nowTs = Date.now()): {
   );
   const freshTg6h = allFresh6h
     .filter((item: any) => item?.dataSource === 'LIVE_TELEGRAM_WEB')
-    .slice(0, 16);
+    .slice(0, 48);
   const freshTgKeys = new Set(freshTg6h.map((i: any) => i?.id || i?.rawText));
   const freshOther6h = allFresh6h
     .filter((item: any) => !freshTgKeys.has(item?.id || item?.rawText))
-    .slice(0, Math.max(0, 32 - freshTg6h.length));
+    .slice(0, Math.max(0, 96 - freshTg6h.length));
   const freshItems = [...freshTg6h, ...freshOther6h].sort(
     (a: any, b: any) => (Number(b?.timestamp) || 0) - (Number(a?.timestamp) || 0)
   );
@@ -8064,6 +8093,15 @@ function computeLiveNewsContext(nowTs = Date.now()): {
   let marketWeightSum = 0;
   const symbolAgg: Record<string, { sum: number; wSum: number; hasCriticalRisk: boolean; criticalTag?: string }> = {};
   const summaryItems: MarketNewsSummaryItem[] = [];
+  const strongestAll: Array<{
+    symbol: string;
+    sentiment: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+    sentimentScore: number;
+    strength: number;
+    headline: string;
+    sourceHandle: string;
+    ageMinutes: number;
+  }> = [];
 
   for (const item of freshItems) {
     const rawText = String(item?.rawText || '');
@@ -8082,7 +8120,15 @@ function computeLiveNewsContext(nowTs = Date.now()): {
       ? null
       : parseMarketNewsHeadline(rawText, { fallbackSymbol: 'BTCUSDT' });
 
-    if (reparsedNews && !reparsedNews.isRelevantNews && !reparsedSig?.isActionableSignal) {
+    const storedScore = Number(item?.sentimentScore) || 0;
+    // Rescue strong stored signals: a reparse that now looks irrelevant must not
+    // silently drop a strong item (|storedScore| >= 0.5) from the whole context.
+    if (
+      reparsedNews &&
+      !reparsedNews.isRelevantNews &&
+      !reparsedSig?.isActionableSignal &&
+      Math.abs(storedScore) < 0.5
+    ) {
       continue;
     }
 
@@ -8098,6 +8144,8 @@ function computeLiveNewsContext(nowTs = Date.now()): {
         ? reparsedSig.sentimentScore
         : reparsedNews && reparsedNews.isRelevantNews
         ? reparsedNews.sentimentScore
+        : Math.abs(storedScore) >= 0.5
+        ? storedScore
         : 0;
     const sentiment: 'BULLISH' | 'BEARISH' | 'NEUTRAL' =
       score > 0.15 ? 'BULLISH' : score < -0.15 ? 'BEARISH' : 'NEUTRAL';
@@ -8105,6 +8153,15 @@ function computeLiveNewsContext(nowTs = Date.now()): {
     const weight = Math.max(0.35, Number(item?.impactWeight) || 0.75) * freshness;
     marketScoreSum += score * weight;
     marketWeightSum += weight;
+    strongestAll.push({
+      symbol: sym,
+      sentiment,
+      sentimentScore: score,
+      strength: Number((Math.abs(score) * weight + (risk.isCriticalRisk ? 0.5 : 0)).toFixed(3)),
+      headline: rawText.replace(/^\[[^\]]+\]\s*/, '').slice(0, 180),
+      sourceHandle: String(item?.sourceHandle || ''),
+      ageMinutes: Math.max(0, Math.round((nowTs - (Number(item?.timestamp) || nowTs)) / 60000)),
+    });
 
     if (!symbolAgg[sym]) {
       symbolAgg[sym] = { sum: 0, wSum: 0, hasCriticalRisk: false };
@@ -8154,363 +8211,11 @@ function computeLiveNewsContext(nowTs = Date.now()): {
     criticalRiskSymbols,
     bySymbol,
     summaryItems,
+    strongestItems: [...strongestAll].sort((a, b) => b.strength - a.strength).slice(0, 12),
   };
 }
 
-let shadowBotTurnCursor = 0;
-
-// Isolated Shadow Alpha Lab runner: evaluates & paper-trades Next-Gen SHADOW strategies
-// completely isolated from LIVE activePositions, capitalUsdt, correlation caps, and OKX orders.
-async function runShadowAlphaLabCycle(ctx: {
-  priceMap: Record<string, number>;
-  cycleBtcKlines: KlineBar[];
-  quantRegimeState: QuantMarketRegimeState;
-  btcEmaTrendBps?: number;
-  btcVwapDevPct?: number;
-}): Promise<void> {
-  const {
-    priceMap,
-    cycleBtcKlines,
-    quantRegimeState,
-    btcEmaTrendBps = 0,
-    btcVwapDevPct = 0,
-  } = ctx;
-  if (!Array.isArray(systemState.shadowOpenPositions)) {
-    systemState.shadowOpenPositions = [];
-  }
-  if (!Array.isArray(systemState.shadowTrades)) {
-    systemState.shadowTrades = [];
-  }
-
-  const nowTs = Date.now();
-  let shadowChanged = false;
-
-  // 1. Mark-to-market & exit check for open Shadow positions (same BE/Trailing cadence as LIVE)
-  for (let i = systemState.shadowOpenPositions.length - 1; i >= 0; i--) {
-    const spos = systemState.shadowOpenPositions[i];
-    const livePrice = priceMap[spos.symbol];
-    if (!livePrice || livePrice <= 0) continue;
-
-    const inst = resolveInstrumentRules(spos.symbol, livePrice);
-    const priceDecimals = inst.tickSize < 0.01 ? 4 : inst.tickSize < 0.1 ? 2 : 1;
-    const trailUpdate = computeTrailingStopPrice({
-      side: spos.side,
-      entryPrice: spos.entryPrice,
-      currentPrice: livePrice,
-      currentSlPrice: spos.slPrice,
-      previousPeakPrice: spos.peakPrice || spos.entryPrice,
-      priceDecimals,
-      breakEvenActivationPct: 1.15,
-      activationPct: 1.85,
-      feeBufferPct: 0.22,
-      lockFraction: 0.58,
-    });
-    spos.peakPrice = trailUpdate.newPeakPrice;
-    if (trailUpdate.updated) {
-      spos.slPrice = trailUpdate.newSlPrice;
-    }
-
-    const slHit = spos.side === 'LONG' ? livePrice <= spos.slPrice : livePrice >= spos.slPrice;
-    const tpHit = spos.side === 'LONG' ? livePrice >= spos.tpPrice : livePrice <= spos.tpPrice;
-    const timeExpired = nowTs - (Number(spos.openedAt) || nowTs) >= 8 * 60 * 60_000;
-
-    if (slHit || tpHit || timeExpired) {
-      const dirSign = spos.side === 'LONG' ? 1 : -1;
-      const exitPrice = livePrice;
-      const feeRate = 0.00025; // Post-only maker blended exit assumption
-      const feeUsdt = Number(((spos.entryPrice + exitPrice) * spos.qty * feeRate).toFixed(4));
-      const fundingUsdt = Number((spos.entryPrice * spos.qty * 0.0001).toFixed(4));
-      const grossPnl = (exitPrice - spos.entryPrice) * dirSign * spos.qty;
-      const netPnlUsdt = Number((grossPnl - feeUsdt - fundingUsdt).toFixed(4));
-
-      const shadowTrade: ShadowTradeRecord = {
-        id: `sh-tr-${nowTs}-${Math.random().toString(36).slice(2, 6)}`,
-        candidateId: spos.botId,
-        baseStrategyId: spos.botId,
-        symbol: spos.symbol,
-        side: spos.side,
-        regime: spos.regime || quantRegimeState,
-        qty: spos.qty,
-        entryPrice: spos.entryPrice,
-        exitPrice,
-        feeUsdt,
-        fundingUsdt,
-        slippagePct: 0.02,
-        simulatedLatencyMs: 65,
-        netPnlUsdt,
-        isOutOfSample: true,
-        openedAt: spos.openedAt || nowTs,
-        closedAt: nowTs,
-      };
-      systemState.shadowTrades.unshift(shadowTrade);
-      if (systemState.shadowTrades.length > 300) {
-        systemState.shadowTrades = systemState.shadowTrades.slice(0, 300);
-      }
-
-      const shadowAgent = systemState.agents.find((a) => a.agentId === spos.botId);
-      if (shadowAgent && shadowAgent.mode === 'SHADOW') {
-        const agentShadowTrades = systemState.shadowTrades.filter((t) => t.baseStrategyId === shadowAgent.agentId);
-        const grossWin = agentShadowTrades.filter((t) => t.netPnlUsdt > 0).reduce((s, t) => s + t.netPnlUsdt, 0);
-        const grossLoss = Math.abs(
-          agentShadowTrades.filter((t) => t.netPnlUsdt < 0).reduce((s, t) => s + t.netPnlUsdt, 0)
-        );
-        shadowAgent.tradesCount = agentShadowTrades.length;
-        shadowAgent.virtualBalance = Number(((shadowAgent.virtualBalance || 10) + netPnlUsdt).toFixed(2));
-        shadowAgent.profitFactor = Number(
-          (grossLoss > 0 ? grossWin / grossLoss : grossWin > 0 ? 2.5 : 1.5).toFixed(2)
-        );
-        if (netPnlUsdt < 0) {
-          const lossPct = Math.abs(netPnlUsdt / Math.max(5, shadowAgent.virtualBalance || 10)) * 100;
-          shadowAgent.maxDrawdownPct = Number(Math.max(shadowAgent.maxDrawdownPct || 0, lossPct).toFixed(2));
-        }
-      }
-
-      addBotLog({
-        botId: spos.botId,
-        botName: spos.botName || spos.botId,
-        action: tpHit ? 'TP_HIT' : slHit ? 'SL_HIT' : 'MANUAL_CLOSE',
-        symbol: spos.symbol,
-        side: spos.side,
-        price: exitPrice,
-        message: `[SHADOW-LAB] Закрытие ${spos.side} ${spos.symbol} (${tpHit ? 'TP' : slHit ? 'SL' : 'TIME'}): ${netPnlUsdt >= 0 ? '+' : ''}$${netPnlUsdt.toFixed(3)} USDT.`,
-        rttMs: systemState.pings.okx,
-      });
-
-      systemState.shadowOpenPositions.splice(i, 1);
-      shadowChanged = true;
-    }
-  }
-
-  // 2. Evaluate enabled SHADOW-mode strategies (max 2 concurrent shadow positions total for 1:1 parity with LIVE)
-  const shadowBots = systemState.agents.filter(
-    (a) =>
-      a.isEnabled !== false &&
-      a.mode === 'SHADOW' &&
-      systemState.shadowOpenPositions!.filter((p) => p.botId === a.agentId).length < (a.maxConcurrentPositions || 1)
-  );
-
-  if (shadowBots.length > 0 && systemState.shadowOpenPositions.length < 2) {
-    const actingShadow = shadowBots[shadowBotTurnCursor % shadowBots.length];
-    shadowBotTurnCursor = (shadowBotTurnCursor + 1) % shadowBots.length;
-
-    const goldAllowed = systemState.goldTradingEnabled !== false;
-    const pool = (Array.isArray(actingShadow.allowedSymbols) && actingShadow.allowedSymbols.length > 0
-      ? actingShadow.allowedSymbols
-      : ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'SUIUSDT', 'NEARUSDT']
-    ).filter(
-      (s: string) =>
-        isEligibleDynamicCryptoSymbol(s, goldAllowed) &&
-        !systemState.shadowOpenPositions!.some((p) => p.botId === actingShadow.agentId && p.symbol === s)
-    );
-
-    if (pool.length > 0) {
-      const targetSym = pool[Math.floor((nowTs / 5000) % pool.length)];
-      const [sBook, sKlines] = await Promise.all([
-        fetchRealBybitOrderbook(targetSym),
-        fetchRealBybitKlines(targetSym, '15', 40),
-      ]);
-
-      if (sBook.bids.length > 0 && sBook.asks.length > 0 && sKlines.length >= 15) {
-        const sBestBid = sBook.bids[0].price;
-        const sBestAsk = sBook.asks[0].price;
-        const sOfi = computeDynamicOfiAndVamp({ prevBook: prevOkxBookBySymbol[targetSym], currBook: sBook });
-        const [sOi, sTaker, sLiq] = await Promise.all([
-          fetchRealOkxOpenInterest(targetSym),
-          fetchRealOkxTakerFlowCvd(targetSym),
-          fetchRealOkxLiquidationOrders(targetSym),
-        ]);
-        const sVpin = computeVpinToxicity({ klines: sKlines, takerBuyRatio: sTaker.takerBuyRatio });
-        const sFeatures = extractMarketFeatures({
-          bids: sBook.bids,
-          asks: sBook.asks,
-          klines: sKlines,
-          sentimentScore: 0,
-        });
-        const lastBar = sKlines[sKlines.length - 1];
-        const barChangePct = lastBar.open > 0 ? ((sBestBid - lastBar.open) / lastBar.open) * 100 : 0;
-
-        let candidateSide: 'LONG' | 'SHORT' | 'SKIP' = 'SKIP';
-        let signalReason = '';
-        let signalScore = 0;
-
-        if (actingShadow.agentId === 'strat-liq-cascade-hunter') {
-          const liqSig = evaluateLiquidationCascadeSignal({
-            liqLongUsd15m: sLiq.liqLongUsd15m,
-            liqShortUsd15m: sLiq.liqShortUsd15m,
-            recentPeakLiqUsd: sLiq.recentPeakLiqUsd,
-            priceChange15mPct: barChangePct,
-            ofiNormalized: sOfi.ofiNormalized,
-            takerBuyRatio: sTaker.takerBuyRatio,
-            minCascadeUsd: 75_000,
-          });
-          candidateSide = liqSig.action;
-          signalReason = liqSig.reason;
-          signalScore = liqSig.confidence * 0.4;
-        } else if (actingShadow.agentId === 'strat-btc-beta-rotation') {
-          const betaRel = computeBetaRelativeStrength({
-            symbolBars: sKlines,
-            btcBars: cycleBtcKlines,
-          });
-          if (betaRel.signal === 'OUTPERFORMER_LONG' && sOfi.ofiNormalized >= 0.05) {
-            candidateSide = 'LONG';
-            signalScore = Math.min(0.6, Math.abs(betaRel.zScore) * 0.25);
-            signalReason = `Beta-Pairs LONG: альфа к BTC +${betaRel.residualAlphaBps.toFixed(0)} bps (β=${betaRel.beta}, z=${betaRel.zScore}).`;
-          } else if (betaRel.signal === 'LAGGARD_SHORT' && sOfi.ofiNormalized <= -0.05) {
-            candidateSide = 'SHORT';
-            signalScore = -Math.min(0.6, Math.abs(betaRel.zScore) * 0.25);
-            signalReason = `Beta-Pairs SHORT: слабость к BTC ${betaRel.residualAlphaBps.toFixed(0)} bps (β=${betaRel.beta}, z=${betaRel.zScore}).`;
-          }
-        } else {
-          // OI-CVD & fallback Next-Gen brain evaluation
-          const brainEval = evaluateBotSignal(
-            actingShadow.brain || createDefaultBotBrain(actingShadow.engineType, actingShadow.agentId),
-            sFeatures,
-            {
-              marketRegime: systemState.currentMarketRegime,
-              primaryEvent: systemState.currentAiConductorDecision?.primaryEvent,
-              strategyId: actingShadow.agentId,
-            }
-          );
-          if (brainEval.action !== 'SKIP') {
-            const oiCheck = evaluateOiCvdRegime({
-              side: brainEval.action,
-              priceChangePct: barChangePct,
-              oiChangePct: sOi.oiChangePct,
-              cvdDeltaPct: sTaker.cvdDeltaPct,
-              takerBuyRatio: sTaker.takerBuyRatio,
-            });
-            if (oiCheck.allowed && (oiCheck.cvdDivergence !== 'NONE' || oiCheck.scoreBoost >= 0.04)) {
-              candidateSide = brainEval.action;
-              signalScore = brainEval.compositeScore;
-              signalReason = `OI-CVD ${candidateSide}: квадрант ${oiCheck.quadrant}, дивергенция ${oiCheck.cvdDivergence}, OFI ${sOfi.ofiNormalized.toFixed(2)}.`;
-            }
-          }
-        }
-
-        if (candidateSide !== 'SKIP') {
-          const shadowNewsCtx = computeLiveNewsContext(nowTs);
-          const shadowSymNews = shadowNewsCtx.bySymbol[targetSym];
-          const shadowPrimaryEvent =
-            systemState.currentAiConductorDecision?.primaryEvent || 'LOW_VOL_RANGE';
-          const shadowPolicy = evaluateUnifiedTradePolicy({
-            symbol: targetSym,
-            side: candidateSide,
-            strategyId: actingShadow.agentId,
-            strategyName: actingShadow.name,
-            directionBias: actingShadow.directionBias,
-            primaryEvent: shadowPrimaryEvent,
-            aiAllowedDirectionMode:
-              systemState.currentAiConductorDecision?.allowedDirectionMode ||
-              resolveDefaultDirectionModeForEvent(shadowPrimaryEvent),
-            aiBlockedSymbols: systemState.currentAiConductorDecision?.blockedSymbols || [],
-            btcEmaTrendBps,
-            btcVwapDevPct,
-            macroBlocked: false,
-            goldAllowed,
-            symbolNewsScore: shadowSymNews?.score || 0,
-            marketNewsScore: shadowNewsCtx.marketNewsScore,
-            hasCriticalRiskNewsOnSymbol: Boolean(shadowSymNews?.hasCriticalRisk),
-            criticalRiskTag: shadowSymNews?.criticalTag,
-          });
-          const shadowStreak = evaluateConsecutiveLossGuard({
-            side: candidateSide,
-            closedTrades: (systemState.shadowTrades || []).map((t) => ({
-              side: t.side,
-              netPnlUsdt: t.netPnlUsdt,
-              closedAt: t.closedAt,
-              exitReason: t.netPnlUsdt < 0 ? 'SL_HIT' : 'TP_HIT',
-            })),
-            nowTs,
-            minSinceTs: systemState.lastUnblockedAt || 0,
-          });
-
-          const oiVerdict = evaluateOiCvdRegime({
-            side: candidateSide,
-            priceChangePct: barChangePct,
-            oiChangePct: sOi.oiChangePct,
-            cvdDeltaPct: sTaker.cvdDeltaPct,
-            takerBuyRatio: sTaker.takerBuyRatio,
-          });
-          const metaVerdict = evaluateMetaLabelQualityGate({
-            side: candidateSide,
-            compositeScore: signalScore || (candidateSide === 'LONG' ? 0.28 : -0.28),
-            confidenceThreshold: Math.max(0.26, actingShadow.brain?.confidenceThreshold || 0.27),
-            spreadBps: sFeatures.spreadBps,
-            targetTpPct: actingShadow.targetTpPct || 2.8,
-            atrPct: sFeatures.atrPct,
-            oiQuadrant: oiVerdict.quadrant,
-            cvdDivergence: oiVerdict.cvdDivergence,
-            vpin: sVpin.vpin,
-            ofiNormalized: sOfi.ofiNormalized,
-            quantRegime: quantRegimeState,
-            strategyFamily: actingShadow.strategyFamily,
-          });
-
-          if (shadowPolicy.allowed && shadowStreak.allowed && oiVerdict.allowed && metaVerdict.passed) {
-            const inst = resolveInstrumentRules(targetSym, sBestBid);
-            const priceDecimals = inst.tickSize < 0.01 ? 4 : inst.tickSize < 0.1 ? 2 : 1;
-            const qtyDecimals = Math.max(0, -Math.floor(Math.log10(inst.qtyStep) + 1e-9));
-            const makerPlan = buildPostOnlyMakerPlan({
-              side: candidateSide,
-              bestBid: sBestBid,
-              bestAsk: sBestAsk,
-              tickSize: inst.tickSize,
-              spreadBps: sFeatures.spreadBps,
-            });
-            const entryPrice = makerPlan.limitPrice > 0 ? makerPlan.limitPrice : sBestBid;
-            const gridRisk = computeEffectiveGridRiskStopPct(sFeatures.atrPct, false);
-            const slDist = entryPrice * (gridRisk.effectiveWorstCaseStopPct / 100);
-            const tpPct = actingShadow.targetTpPct || 2.8;
-            const slPrice = Number((candidateSide === 'LONG' ? entryPrice - slDist : entryPrice + slDist).toFixed(priceDecimals));
-            const tpPrice = Number(
-              (candidateSide === 'LONG' ? entryPrice * (1 + tpPct / 100) : entryPrice * (1 - tpPct / 100)).toFixed(priceDecimals)
-            );
-            const virtualCap = Math.max(5, actingShadow.virtualBalance || 10);
-            const riskAmt = virtualCap * ((actingShadow.riskPerTradePct || 0.75) / 100);
-            const rawQty = slDist > 0 ? riskAmt / slDist : inst.minQty;
-            const steppedQty = Math.max(
-              inst.minQty,
-              Number((Math.floor(rawQty / inst.qtyStep) * inst.qtyStep).toFixed(qtyDecimals))
-            );
-
-            systemState.shadowOpenPositions.unshift({
-              id: `sh-pos-${nowTs}-${Math.random().toString(36).slice(2, 5)}`,
-              botId: actingShadow.agentId,
-              botName: actingShadow.name,
-              symbol: targetSym,
-              side: candidateSide,
-              qty: steppedQty,
-              entryPrice,
-              peakPrice: entryPrice,
-              slPrice,
-              tpPrice,
-              regime: quantRegimeState,
-              metaProbability: metaVerdict.metaProbability,
-              executionMode: makerPlan.executionMode,
-              openedAt: nowTs,
-            });
-
-            addBotLog({
-              botId: actingShadow.agentId,
-              botName: actingShadow.name,
-              action: 'ORDER_OPEN',
-              symbol: targetSym,
-              side: candidateSide,
-              price: entryPrice,
-              message: `[SHADOW-LAB · ${makerPlan.executionMode}] Вход ${candidateSide} ${targetSym} по $${entryPrice.toFixed(priceDecimals)} (p=${(metaVerdict.metaProbability * 100).toFixed(0)}%, ${signalReason})`,
-              rttMs: systemState.pings.okx,
-            });
-            shadowChanged = true;
-          }
-        }
-      }
-    }
-  }
-
-  if (shadowChanged) {
-    savePersistedState();
-  }
-}
+// (SHADOW Alpha Lab removed: single LIVE mode, conductor decides entries)
 
 // Autonomous Bot Trading Engine for Mode 1 (Shadow Forward-Testing)
 async function runBotEngineCycle() {
@@ -9143,7 +8848,7 @@ async function runBotEngineCycle() {
           unrealizedPnl: 0.0,
           leverage: 4,
           marginType: 'ISOLATED',
-          mode: 'SHADOW',
+          mode: 'LIVE',
           slPrice: fillSlPrice,
           tpGrid: [{ price: fillTpPrice, qty: ord.qty }],
           fundingPaid: 0.0,
@@ -10060,6 +9765,106 @@ async function runBotEngineCycle() {
           Math.max(0.45, baseBotRiskPct * effectiveBotSession.riskMultiplier * cycleDdCtrl.riskMultiplier).toFixed(2)
         );
 
+        // AI conductor is the SOLE entry decision-maker. Deterministic gates above/below
+        // only block for safety; they never open trades. No valid verdict -> no trade.
+        {
+          const liveNewsForGate = computeLiveNewsContext(Date.now());
+          const sameSymbolNews = liveNewsForGate.strongestItems.filter((n) => n.symbol === targetSymbol);
+          const otherNews = liveNewsForGate.strongestItems.filter((n) => n.symbol !== targetSymbol);
+          const verdict = await runConductorEntryVerdict(
+            {
+              symbol: targetSymbol,
+              side,
+              botId: actingBot.agentId,
+              botName: actingBot.name,
+              engineType: actingBot.engineType,
+              compositeScore: evalResult.compositeScore,
+              confidenceThreshold: actingBot.brain.confidenceThreshold,
+              slDistancePct: evalResult.slDistancePct,
+              features: {
+                obi: features.obi,
+                rsi14: features.rsi14,
+                emaTrendBps: features.emaTrendBps,
+                vwapDeviationPct: features.vwapDeviationPct,
+                spreadBps: features.spreadBps,
+                atrPct: features.atrPct,
+                sentimentSignal: features.sentimentSignal,
+                fundingRatePct: (features as any).fundingRatePct ?? null,
+              },
+              contributions: (evalResult as any).contributions,
+            },
+            {
+              regime: cachedMarketTrendAudit?.regime ?? null,
+              regimeTitleRu: cachedMarketTrendAudit?.regimeTitle ?? null,
+              marketBreadthPct: cachedMarketTrendAudit?.marketBreadthPct ?? null,
+              avgAtrPct: cachedMarketTrendAudit?.avgAtrPct ?? null,
+              btcChange24hPct: cachedMarketTrendAudit?.btcChange24hPct ?? null,
+              ethChange24hPct: cachedMarketTrendAudit?.ethChange24hPct ?? null,
+              solChange24hPct: cachedMarketTrendAudit?.solChange24hPct ?? null,
+              primaryEvent: systemState.currentAiConductorDecision?.primaryEvent ?? null,
+              allowedDirectionMode: systemState.currentAiConductorDecision?.allowedDirectionMode ?? null,
+              blockedSymbols: systemState.currentAiConductorDecision?.blockedSymbols ?? [],
+              marketNewsScore: liveNewsForGate.marketNewsScore,
+              strongestNews: [...sameSymbolNews, ...otherNews].slice(0, 8),
+              openPositionsCount: systemState.activePositions.length,
+              maxConcurrentPositions: actingBot.maxConcurrentPositions ?? null,
+            }
+          );
+          if (!verdictAllowsTrade(verdict, { symbol: targetSymbol, side })) {
+            const gateReason = verdict
+              ? `Дирижёр отклонил вход (${verdict.decision}, уверенность ${verdict.confidence.toFixed(2)}): ${verdict.reasonRu}`
+              : 'Дирижёр недоступен или вердикт невалиден — вход запрещён (fail-safe)';
+            const gateRecord: XaiDecisionRecord = {
+              id: xaiId,
+              timestamp: Date.now(),
+              botId: actingBot.agentId,
+              botName: actingBot.name,
+              engineType: actingBot.engineType,
+              symbol: targetSymbol,
+              action: 'SKIP',
+              entryPrice: side === 'LONG' ? bestAsk : bestBid,
+              compositeScore: evalResult.compositeScore,
+              confidenceThreshold: actingBot.brain.confidenceThreshold,
+              atrPct: features.atrPct,
+              slDistancePct: evalResult.slDistancePct,
+              spreadBps: features.spreadBps,
+              factors: {
+                obi: features.obi,
+                rsi14: features.rsi14,
+                emaTrendBps: features.emaTrendBps,
+                vwapDevPct: features.vwapDeviationPct,
+                sentiment: features.sentimentSignal,
+              },
+              contributions: evalResult.contributions,
+              reasonSummary: gateReason,
+            };
+            systemState.xaiDecisions.unshift(gateRecord);
+            if (systemState.xaiDecisions.length > 80) systemState.xaiDecisions.pop();
+            addBotLog({
+              botId: actingBot.agentId,
+              botName: actingBot.name,
+              action: 'RISK_GUARD',
+              symbol: targetSymbol,
+              side,
+              price: side === 'LONG' ? bestAsk : bestBid,
+              message: gateReason,
+              rttMs: systemState.pings.okx,
+            });
+            savePersistedState();
+            return;
+          }
+          addBotLog({
+            botId: actingBot.agentId,
+            botName: actingBot.name,
+            action: 'SCAN_PASS',
+            symbol: targetSymbol,
+            side,
+            price: side === 'LONG' ? bestAsk : bestBid,
+            message: `Дирижёр одобрил вход: уверенность ${verdict!.confidence.toFixed(2)} (${verdict!.modelUsed || verdict!.rawSource || 'llm'}). ${verdict!.reasonRu}`,
+            rttMs: systemState.pings.okx,
+          });
+        }
+
         const topBookPrice = side === 'LONG' ? bestAsk : bestBid;
         if (activeEx === 'OKX') {
           await refreshOkxSwapInstrumentsCache(false).catch(() => {});
@@ -10532,14 +10337,6 @@ async function runBotEngineCycle() {
       }
     }
 
-    // Run isolated Next-Gen SHADOW Alpha Lab (Next-Gen strategies on live data, 1:1 rule parity, zero LIVE balance/OKX impact)
-    await runShadowAlphaLabCycle({
-      priceMap,
-      cycleBtcKlines,
-      quantRegimeState: systemState.quantRegime?.state || 'QUIET_TREND',
-      btcEmaTrendBps,
-      btcVwapDevPct,
-    }).catch(() => {});
 
     // Measure real exchange network RTT latency (Bybit / OKX / MEXC)
     await measureRealExchangePings(false);
@@ -10629,122 +10426,7 @@ app.get('/api/bots/logs', (_req: Request, res: Response) => {
 });
 
 // Train an AI bot epoch on real historical Bybit V5 klines (supports UI and scripts/train-pc.sh)
-const handleTrainBotEpoch = async (req: Request, res: Response) => {
-  const { agentId, interval = '5', symbol, limit = 90 } = req.body || {};
-  const targetAgents =
-    agentId && agentId !== 'ALL'
-      ? systemState.agents.filter((a) => a.agentId === agentId)
-      : systemState.agents;
-
-  if (targetAgents.length === 0) {
-    res.status(404).json({ error: 'Стратегия для калибровки не найдена' });
-    return;
-  }
-
-  try {
-    const reports: any[] = [];
-    const safeLimit = Math.max(30, Math.min(200, Number(limit) || 90));
-    for (const bot of targetAgents) {
-      if (!bot.brain) {
-        bot.brain = createDefaultBotBrain(bot.engineType, bot.agentId);
-      }
-
-      const symbols: string[] =
-        typeof symbol === 'string' && symbol.trim()
-          ? [symbol.trim().toUpperCase()]
-          : Array.isArray(bot.allowedSymbols) && bot.allowedSymbols.length > 0
-          ? bot.allowedSymbols
-          : ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'];
-
-      const klinesBySymbol: Record<string, KlineBar[]> = {};
-      for (const sym of symbols) {
-        klinesBySymbol[sym] = await fetchRealBybitKlines(sym, String(interval), safeLimit);
-      }
-
-      const epochResult = runHistoricalKlineEpoch({
-        agentId: bot.agentId,
-        brain: bot.brain,
-        klinesBySymbol,
-        tpSlRatio: bot.tpSlRatio || 2.1,
-        sentimentBias: bot.engineType === 'TG_CHANNEL' ? 0.35 : 0.15,
-      });
-
-      bot.brain = epochResult.updatedBrain;
-      bot.sha256 = epochResult.newSha256;
-      bot.tpSlRatio = epochResult.recommendedTpSlRatio;
-
-      if (epochResult.epochReward > 0) {
-        bot.sharpeRatio = Number(Math.min(4.2, (bot.sharpeRatio || 1.6) + 0.03).toFixed(2));
-        bot.profitFactor = Number(Math.min(3.5, (bot.profitFactor || 1.5) + 0.02).toFixed(2));
-      }
-
-      addBotLog({
-        botId: bot.agentId,
-        botName: bot.name,
-        action: 'SCAN_PASS',
-        symbol: symbols.join(','),
-        message: `Цикл калибровки #${bot.brain.epochsTrained} на исторических свечах ${systemState.activeExchange} (${epochResult.simulatedTrades} сетапов, WinRate ${epochResult.winRatePct}%, Net Reward ${epochResult.epochReward >= 0 ? '+' : ''}${epochResult.epochReward.toFixed(2)}R). Веса: OBI=${(bot.brain.weights.obiWeight * 100).toFixed(1)}%, Mom=${(bot.brain.weights.momentumWeight * 100).toFixed(1)}%, VWAP=${(bot.brain.weights.vwapWeight * 100).toFixed(1)}%, Sent=${(bot.brain.weights.sentimentWeight * 100).toFixed(1)}%. Гиперпараметры: Порог=${bot.brain.confidenceThreshold}, ATR=${bot.brain.atrMultiplier}x, R:R=1:${bot.tpSlRatio}.`,
-        rttMs: systemState.pings.bybit,
-      });
-
-      reports.push({
-        agentId: bot.agentId,
-        botName: bot.name,
-        epochsTrained: bot.brain.epochsTrained,
-        simulatedTrades: epochResult.simulatedTrades,
-        winRatePct: epochResult.winRatePct,
-        epochReward: epochResult.epochReward,
-        weightDelta: epochResult.weightDelta,
-        newWeights: bot.brain.weights,
-        confidenceThreshold: bot.brain.confidenceThreshold,
-        atrMultiplier: bot.brain.atrMultiplier,
-        maxSpreadBps: bot.brain.maxSpreadBps,
-        tpSlRatio: bot.tpSlRatio,
-        newSha256: bot.sha256,
-      });
-    }
-
-    if (reports.length > 0) {
-      const firstRep = reports[0];
-      emitAppNotification({
-        category: 'AI_TRAIN',
-        severity: 'SUCCESS',
-        title: `⚙️ Калибровка стратегий: цикл #${firstRep.epochsTrained}`,
-        message: reports
-          .map((r) => `${r.botName}: WinRate ${r.winRatePct}%, Индекс ${r.epochReward >= 0 ? '+' : ''}${r.epochReward.toFixed(2)}R, R:R 1:${r.tpSlRatio}`)
-          .join(' · '),
-        botName: firstRep.botName,
-        isUrgent: false,
-      });
-
-      dispatchTelegramNotification({
-        category: 'AI_TRAIN',
-        title: `⚙️ КАЛИБРОВКА СТРАТЕГИЙ ЗАВЕРШЕНА (#${firstRep.epochsTrained})`,
-        htmlBody: reports
-          .map(
-            (r) =>
-              `• <b>${r.botName}:</b> Цикл #${r.epochsTrained} · WinRate ${r.winRatePct}% · Индекс ${r.epochReward >= 0 ? '+' : ''}${r.epochReward.toFixed(2)}R · Порог ${r.confidenceThreshold} · ATR ${r.atrMultiplier}x · R:R 1:${r.tpSlRatio} (OBI ${(r.newWeights.obiWeight * 100).toFixed(0)}%, Mom ${(r.newWeights.momentumWeight * 100).toFixed(0)}%, Sent ${(r.newWeights.sentimentWeight * 100).toFixed(0)}%)`
-          )
-          .join('\n'),
-        plainPreview: `Откалибровано ${reports.length} стратегий: ${firstRep.botName} Цикл #${firstRep.epochsTrained} (WinRate ${firstRep.winRatePct}%, Индекс +${firstRep.epochReward.toFixed(2)}R)`,
-        isManualOrUrgent: true,
-      }).catch(() => {});
-    }
-
-    savePersistedState();
-
-    res.json({
-      success: true,
-      reports,
-      agents: systemState.agents,
-    });
-  } catch (err: any) {
-    res.status(500).json({ error: `Ошибка эпохи обучения: ${err.message}` });
-  }
-};
-
-app.post('/api/bots/train-epoch', handleTrainBotEpoch);
-app.post('/api/bots/train', handleTrainBotEpoch);
+// (Bot training endpoints removed: entries are decided by the AI conductor only)
 
 // ============================================================================
 // Market Regime, Trend Drift & Continuous Zero-Lag Auto-Adaptation Engine
@@ -10894,30 +10576,17 @@ export async function analyzeMarketTrendsAndRetrainingNeeds(
     if (!bot.brain) {
       bot.brain = createDefaultBotBrain(bot.engineType, bot.agentId);
     }
-    bot.brain.lastTrainedAt = now;
     bot.currentRegime = regimeTitle;
     bot.lastAutoAdaptedAt = now;
     bot.autoMarketAdaptationEnabled = isAutoAdaptEnabled;
   }
   systemState.lastAutoAdaptedAt = now;
 
-  // Calculate bot training freshness
-  const lastTrainedAt = Math.min(...systemState.agents.map((a) => a.brain?.lastTrainedAt || now));
-  const hoursSinceLastTrain = Number(((now - lastTrainedAt) / (1000 * 3600)).toFixed(1));
-
-  let isRetrainingRecommended = false;
-  let retrainingReason =
-    'Онлайн-радар режима рынка активен в фоне: направление сделок и волатильность отслеживаются без уведомлений (веса Trend-Grid зафиксированы).';
-
-  if (!isAutoAdaptEnabled) {
-    if (hoursSinceLastTrain >= 16) {
-      isRetrainingRecommended = true;
-      retrainingReason = `Онлайн-радар режима переключён в ручной режим. Прошло ${hoursSinceLastTrain}ч с последней проверки.`;
-    }
-  }
-
-  const serverUrl = 'http://194.113.34.230:3000';
-  const recommendedCommand = `python3 scripts/train_pc.py --server ${serverUrl} --epochs 15 --dynamic-trends`;
+  // Training removed: no retraining recommendation, no external trainer command.
+  const hoursSinceLastTrain = 0;
+  const isRetrainingRecommended = false;
+  const retrainingReason = 'Обучение удалено: вход в сделку решает только нейросеть-дирижёр.';
+  const recommendedCommand = '';
 
   // Silent online Market Regime Radar: update regime metadata without spamming Telegram pushes
   if (regimeTitle !== lastNotifiedRegimeTitle) {
@@ -11187,6 +10856,37 @@ function buildAiConductorStatusPayload(snapshotOverride?: MarketSnapshotForAi): 
     latestDecision: latest,
     history: (systemState.aiConductorHistory || []).slice(0, 12),
   };
+}
+
+async function runConductorEntryVerdict(
+  candidate: ConductorCandidateInput,
+  market: ConductorMarketContextInput
+): Promise<ConductorVerdict | null> {
+  const prompt = buildConductorDecisionPrompt({ candidate, market });
+  const expected = { symbol: candidate.symbol, side: candidate.side };
+  const attempts: Array<() => Promise<{ ok: boolean; text: string; modelUsed?: string; source?: string }>> = [];
+  if (ollamaCloud.getPoolStatus().totalKeys > 0) {
+    attempts.push(async () => {
+      const r = await callOllamaCloud(prompt, ollamaCloud.getSelectedModel() || 'gpt-oss:20b', 12000);
+      return { ok: r.ok, text: r.text, modelUsed: r.modelUsed, source: 'OLLAMA_AI' };
+    });
+  }
+  attempts.push(async () => {
+    const r = await callFreeCloudLlmFallback(prompt, { timeoutMs: 10000, jsonMode: true, isBackgroundConductor: true });
+    return r ? { ok: r.ok, text: r.text, modelUsed: r.modelUsed, source: r.source } : { ok: false, text: '' };
+  });
+  for (const attempt of attempts) {
+    try {
+      const r = await attempt();
+      if (r.ok && r.text) {
+        const verdict = parseConductorVerdict(r.text, expected, { modelUsed: r.modelUsed, source: r.source });
+        if (verdict) return verdict;
+      }
+    } catch {
+      // next attempt
+    }
+  }
+  return null; // fail-safe: no valid verdict -> no trade
 }
 
 export async function runAiConductorCycle(options?: {
@@ -12663,7 +12363,7 @@ async function scanActiveNewsChannelOnce(notifyTelegram: boolean = true, preferr
   );
   if (activeChannels.length === 0 && !preferredChannel) return null;
 
-  await fetchRealBybitTickers();
+  // (ticker fetch removed from per-channel scan: it wasted the scan budget)
   // Prioritize @ne_investor and deterministic round-robin across all active channels instead of random selection
   const pickedChannel =
     preferredChannel ||
@@ -12681,7 +12381,7 @@ async function scanActiveNewsChannelOnce(notifyTelegram: boolean = true, preferr
     systemState.parsedNewsFeed.map((f) => String(f?.rawText || '').slice(0, 96).toLowerCase())
   );
   const missingSignals: typeof scrapedSignals = [];
-  for (const sig of scrapedSignals.slice(0, 8)) {
+  for (const sig of scrapedSignals.slice(0, 12)) {
     const prefix = String(sig.rawText || '').slice(0, 96).toLowerCase();
     const alreadyExists =
       seenPrefixes.has(prefix) ||
@@ -12822,8 +12522,12 @@ async function scanAllActiveTelegramChannels(): Promise<void> {
   const activeChannels = systemState.channels.filter(
     (c) => c.status !== 'BANNED' && c.isEnabled !== false
   );
-  for (const ch of activeChannels) {
-    await scanActiveNewsChannelOnce(false, ch).catch(() => {});
+  // Scan ALL channels every tick (bounded parallelism) instead of one channel per tick.
+  const CONCURRENCY = 4;
+  for (let i = 0; i < activeChannels.length; i += CONCURRENCY) {
+    await Promise.allSettled(
+      activeChannels.slice(i, i + CONCURRENCY).map((ch) => scanActiveNewsChannelOnce(false, ch))
+    );
   }
 }
 
@@ -13098,6 +12802,10 @@ app.post('/api/telegram/sanitize-profile', async (_req: Request, res: Response) 
 
 // Official Telegram Bot Webhook Endpoint (returns inline command reply in HTTP 200 response body)
 app.post('/api/telegram/webhook', async (req: Request, res: Response) => {
+  const webhookSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+  if (!webhookSecret || req.headers['x-telegram-bot-api-secret-token'] !== webhookSecret) {
+    return res.status(401).json({ ok: false, error: 'webhook secret required (TELEGRAM_WEBHOOK_SECRET)' });
+  }
   try {
     const upd = req.body;
     const processed = await handleIncomingTelegramUpdate(upd, false);
@@ -13830,90 +13538,7 @@ app.post('/api/portfolios/allocations', (req: Request, res: Response) => {
 });
 
 // Stage 5: Shadow Learning & Candidate Evaluation API (Zero auto-mutation of production bots)
-app.get('/api/shadow/learning', (_req: Request, res: Response) => {
-  const shadowTrades = systemState.shadowTrades || [];
-  const shadowOpenPositions = systemState.shadowOpenPositions || [];
-  const shadowNetPnlUsdt = Number(
-    shadowTrades.reduce((acc, t) => acc + (Number(t.netPnlUsdt) || 0), 0).toFixed(4)
-  );
-  res.json({
-    ok: true,
-    autoMutationAllowed: false,
-    pythonContourMode: 'SHADOW_ONLY',
-    candidates: systemState.shadowCandidates || [],
-    trades: shadowTrades.slice(0, 80),
-    evaluations: systemState.shadowEvaluations || [],
-    shadowOpenPositions,
-    shadowLabSummary: {
-      openShadowPositionsCount: shadowOpenPositions.length,
-      shadowTradesCount: shadowTrades.length,
-      shadowNetPnlUsdt,
-    },
-  });
-});
-
-app.post('/api/shadow/candidates', (req: Request, res: Response) => {
-  const baseStrategyId = String(req.body?.baseStrategyId || 'agent-onnx-ppo-v2');
-  const agent = systemState.agents.find((a) => a.agentId === baseStrategyId) || systemState.agents[0];
-  const versionLabel = String(req.body?.versionLabel || `shadow-${Date.now().toString().slice(-4)}`).slice(0, 48);
-  const nowTs = Date.now();
-  const candidate: ShadowCandidate = {
-    id: `cand-${nowTs}-${Math.random().toString(36).slice(2, 5)}`,
-    baseStrategyId: agent?.agentId || baseStrategyId,
-    baseStrategyName: agent?.name || baseStrategyId,
-    versionLabel,
-    params: {
-      confidenceThreshold: Number(req.body?.confidenceThreshold ?? agent?.brain?.confidenceThreshold ?? 0.24),
-      atrMultiplier: Number(req.body?.atrMultiplier ?? agent?.brain?.atrMultiplier ?? 1.4),
-      targetTpPct: Number(req.body?.targetTpPct ?? agent?.targetTpPct ?? 2.8),
-      leverage: Math.max(2, Math.min(5, Number(req.body?.leverage ?? agent?.leverage ?? 4))),
-      dcaEnabled: false,
-    },
-    status: 'TESTING',
-    autoApplyAllowed: false,
-    createdAt: nowTs,
-    updatedAt: nowTs,
-  };
-  systemState.shadowCandidates = [candidate, ...(systemState.shadowCandidates || [])].slice(0, 30);
-  savePersistedState(true);
-  res.json({
-    ok: true,
-    candidate,
-    candidates: systemState.shadowCandidates,
-  });
-});
-
-app.post('/api/shadow/evaluate', (_req: Request, res: Response) => {
-  const nowTs = Date.now();
-  const candidates = systemState.shadowCandidates || [];
-  const trades = systemState.shadowTrades || [];
-  const evaluations: ShadowEvaluationReport[] = candidates.map((cand) => {
-    const report = evaluateShadowCandidate({
-      candidate: cand,
-      trades,
-      baselineCapitalUsdt: Math.max(10, systemState.capitalUsdt),
-      nowTs,
-    });
-    cand.status =
-      report.recommendation === 'KEEP'
-        ? 'RECOMMEND_KEEP'
-        : report.recommendation === 'REJECT'
-        ? 'RECOMMEND_REJECT'
-        : 'NEEDS_MORE_DATA';
-    cand.updatedAt = nowTs;
-    return report;
-  });
-  systemState.shadowEvaluations = evaluations;
-  savePersistedState(true);
-  res.json({
-    ok: true,
-    autoMutationAllowed: false,
-    candidates,
-    evaluations,
-  });
-});
-
-// Stage 4: Multi-Timeframe Context (1m - 1D) Inspector API
+// (Shadow learning routes removed with SHADOW mode)
 app.get('/api/mtf/context', async (req: Request, res: Response) => {
   try {
     const symbol = String(req.query.symbol || 'BTCUSDT').toUpperCase();
@@ -14235,7 +13860,7 @@ app.get('/api/config/test-connection', async (req: Request, res: Response) => {
       error: lastErr || 'Groq Cloud API error',
       statusText:
         directGeoBlocked || lastErr.includes('403')
-          ? 'Groq заблокировал IP сервера (HTTP 403 — региональный блок). Обновите ваш Cloudflare Worker (добавьте маршрут /groq/* из zima_trade_ai/watchdog_cf/worker.js) — после этого всё заработает автоматически.'
+          ? 'Groq заблокировал IP сервера (HTTP 403 — региональный блок). Обновите ваш Cloudflare Worker (добавьте маршрут /groq/* из the Cloudflare worker in the dashboard) — после этого всё заработает автоматически.'
           : `Ошибка подключения Groq Cloud: ${lastErr || 'проверьте ключ'}.`,
     });
   } else if (target === 'openrouter') {
@@ -14470,35 +14095,12 @@ app.get('/api/config/test-connection', async (req: Request, res: Response) => {
   }
 });
 
-// File Tree Explorer API
+// (Python contour zima_trade_ai/ removed: code explorer endpoints retired)
 app.get('/api/code/files', (_req: Request, res: Response) => {
-  const baseDir = path.resolve(process.cwd(), 'zima_trade_ai');
-  function getTree(dir: string, rel = ''): any[] {
-    if (!fs.existsSync(dir)) return [];
-    const entries = fs.readdirSync(dir, { withFileTypes: true });
-    return entries.map((e) => {
-      const relPath = path.join(rel, e.name);
-      const fullPath = path.join(dir, e.name);
-      if (e.isDirectory()) {
-        return { name: e.name, path: relPath, type: 'dir', children: getTree(fullPath, relPath) };
-      }
-      return { name: e.name, path: relPath, type: 'file', size: fs.statSync(fullPath).size };
-    });
-  }
-  res.json(getTree(baseDir));
+  res.status(410).json({ error: 'Python contour removed' });
 });
-
-app.get('/api/code/content', (req: Request, res: Response) => {
-  const relPath = (req.query.path as string) || '';
-  // Sanitize path
-  const safeRel = path.normalize(relPath).replace(/^(\.\.[\/\\])+/, '');
-  const fullPath = path.resolve(process.cwd(), 'zima_trade_ai', safeRel);
-  if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
-    res.status(404).json({ error: 'File not found' });
-    return;
-  }
-  const content = fs.readFileSync(fullPath, 'utf-8');
-  res.json({ path: safeRel, content });
+app.get('/api/code/content', (_req: Request, res: Response) => {
+  res.status(410).json({ error: 'Python contour removed' });
 });
 
 // Key Persistence Endpoint
@@ -14711,8 +14313,7 @@ app.post('/api/config/save-keys', (req: Request, res: Response) => {
     updates.OKX_DEMO_TRADING = process.env.OKX_DEMO_TRADING;
   }
 
-  // Persist to zima_trade_ai/.env and root .env
-  writeEnvFile(path.resolve(process.cwd(), 'zima_trade_ai', '.env'), updates);
+  // Persist to root .env only (Python contour removed)
   writeEnvFile(path.resolve(process.cwd(), '.env'), updates);
 
   savePersistedState();
@@ -16472,7 +16073,7 @@ async function startServer() {
       let newsFailed = false;
       try {
         lastAutoNewsScanTs = Date.now();
-        await runWithHardTimeout(() => scanActiveNewsChannelOnce(false), 20_000, 'NEWS_CHANNEL_SCAN');
+        await runWithHardTimeout(() => scanAllActiveTelegramChannels(), 20_000, 'NEWS_CHANNEL_SCAN');
       } catch {
         newsFailed = true;
       } finally {
@@ -16516,11 +16117,9 @@ async function startServer() {
 
     // Background Market Trend Shift & Retraining Recommendation Analyzer (every 15 min)
     setTimeout(() => {
-      analyzeMarketTrendsAndRetrainingNeeds(true).catch(() => {});
-    }, 20000);
+          }, 20000);
     setInterval(() => {
-      analyzeMarketTrendsAndRetrainingNeeds(true).catch(() => {});
-    }, 15 * 60 * 1000);
+          }, 15 * 60 * 1000);
 
     // Background AI Strategy Conductor & Auto-Evolution (on boot after 25s + every 20 min)
     setTimeout(() => {

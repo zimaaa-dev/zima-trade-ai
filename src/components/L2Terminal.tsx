@@ -312,7 +312,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
   const liveVwap = totalBookVol > 0 ? totalNotional / totalBookVol : bestBid;
 
   return (
-    <div className="p-3 sm:p-4 space-y-4 w-full max-w-[1600px] mx-auto overflow-x-hidden">
+    <div className="px-3 sm:px-5 py-5 space-y-5 w-full max-w-[1600px] mx-auto overflow-x-hidden">
       {/* 5-Min Screener Top Active Pool */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 min-w-0 overflow-hidden">
         <div className="flex flex-wrap items-start sm:items-center justify-between gap-2 mb-2">
@@ -554,9 +554,8 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>
                     Сделка открыта (
-                    {mode === 'SHADOW'
-                      ? 'Симуляция · без биржи'
-                      : activeExchange === 'OKX' && okxDemoTrading
+                    {
+                      activeExchange === 'OKX' && okxDemoTrading
                       ? 'OKX Demo Trading'
                       : `${exchangeLabel} LIVE`}
                     )
@@ -795,9 +794,8 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                   <Zap className="w-4 h-4" />
                   <span>
                     Открыть сделку {side === 'LONG' ? 'НА РОСТ (ЛОНГ)' : 'НА ПАДЕНИЕ (ШОРТ)'} (
-                    {mode === 'SHADOW'
-                      ? 'Симуляция · без OKX'
-                      : activeExchange === 'OKX' && okxDemoTrading
+                    {
+                      activeExchange === 'OKX' && okxDemoTrading
                       ? 'OKX Demo'
                       : `${exchangeLabel} LIVE`}
                     )
@@ -821,9 +819,8 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-xs sm:text-sm font-extrabold text-white uppercase tracking-wider">
                   Автономные торговые боты (
-                  {mode === 'SHADOW'
-                    ? 'Симуляция · Форвард-Тест'
-                    : activeExchange === 'OKX' && okxDemoTrading
+                  {
+                    activeExchange === 'OKX' && okxDemoTrading
                     ? 'OKX Demo'
                     : `${exchangeLabel} LIVE`}
                   )
@@ -1048,16 +1045,14 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                 Площадка исполнения:{' '}
                 <strong
                   className={
-                    effectiveMode === 'SHADOW'
-                      ? 'text-cyan-300'
-                      : effectiveExchange === 'OKX' && effectiveOkxDemo
+                    
+                      effectiveExchange === 'OKX' && effectiveOkxDemo
                       ? 'text-amber-300'
                       : 'text-rose-300'
                   }
                 >
-                  {effectiveMode === 'SHADOW'
-                    ? 'Симуляция SHADOW (не на бирже)'
-                    : effectiveExchange === 'OKX' && effectiveOkxDemo
+                  {
+                    effectiveExchange === 'OKX' && effectiveOkxDemo
                     ? 'OKX Demo Trading'
                     : `${effectiveExchange} REAL · LIVE`}
                 </strong>{' '}
@@ -1071,17 +1066,15 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
             {/* Clear Venue Clarification Banner */}
             <div
               className={`mb-3 rounded-lg border px-3 py-2 text-[11px] font-mono leading-relaxed flex flex-col gap-1 ${
-                effectiveMode === 'SHADOW'
-                  ? 'bg-cyan-950/35 border-cyan-500/30 text-cyan-200'
-                  : effectiveExchange === 'OKX' && effectiveOkxDemo
+                
+                  effectiveExchange === 'OKX' && effectiveOkxDemo
                   ? 'bg-amber-950/35 border-amber-500/35 text-amber-200'
                   : 'bg-rose-950/30 border-rose-500/30 text-rose-200'
               }`}
             >
               <div>
-                {effectiveMode === 'SHADOW'
-                  ? 'Режим «Учебный счет (SHADOW)»: позиции ниже — локальная симуляция по живым котировкам. Ордера НЕ отправляются на OKX и не видны в приложении биржи.'
-                  : effectiveExchange === 'OKX' && effectiveOkxDemo
+                {
+                  effectiveExchange === 'OKX' && effectiveOkxDemo
                   ? 'Режим «OKX Demo Trading»: ордера отправляются на виртуальный Demo-субсчёт OKX (в разделе Демо-торговля приложения OKX), а не на основной реальный счёт.'
                   : `Режим «${effectiveExchange} REAL · LIVE»: позиции синхронизируются с вашим реальным счётом на бирже каждые 20 сек.`}
               </div>

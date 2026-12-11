@@ -448,29 +448,29 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
                   <stop offset="100%" stopColor="#f43f5e" stopOpacity={0.45} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#262622" vertical={false} />
               <XAxis
                 dataKey="timeFormatted"
-                stroke="#64748b"
-                tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}
+                stroke="#76766E"
+                tick={{ fill: '#9C9C93', fontSize: 11, fontFamily: 'monospace' }}
                 tickLine={false}
               />
               <YAxis
                 domain={yDomainDrawdown}
-                stroke="#64748b"
-                tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}
+                stroke="#76766E"
+                tick={{ fill: '#9C9C93', fontSize: 11, fontFamily: 'monospace' }}
                 tickFormatter={(val) => `${Number(val).toFixed(1)}%`}
                 width={58}
               />
               <Tooltip content={renderCustomTooltip} />
               <ReferenceLine
                 y={0}
-                stroke="#06b6d4"
+                stroke="#D99E2B"
                 strokeDasharray="3 3"
                 label={{
                   value: 'Пик HWM (0.0%)',
                   position: 'insideTopRight',
-                  fill: '#22d3ee',
+                  fill: '#E8B34B',
                   fontSize: 10,
                 }}
               />
@@ -506,7 +506,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
                 strokeWidth={2.5}
                 fill="url(#rechartsDrawdownGrad)"
                 baseValue={0}
-                dot={{ r: 3.5, fill: '#f43f5e', stroke: '#020617', strokeWidth: 1.5 }}
+                dot={{ r: 3.5, fill: '#f43f5e', stroke: '#0A0A09', strokeWidth: 1.5 }}
                 activeDot={{ r: 6, fill: '#fb7185', stroke: '#ffffff', strokeWidth: 1.5 }}
               />
             </ComposedChart>
@@ -515,22 +515,22 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
               <defs>
                 <linearGradient id="rechartsEquityGrad" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#10b981" stopOpacity={0.36} />
-                  <stop offset="65%" stopColor="#06b6d4" stopOpacity={0.12} />
-                  <stop offset="100%" stopColor="#06b6d4" stopOpacity={0.01} />
+                  <stop offset="65%" stopColor="#D99E2B" stopOpacity={0.12} />
+                  <stop offset="100%" stopColor="#D99E2B" stopOpacity={0.01} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#262622" vertical={false} />
               <XAxis
                 dataKey="timeFormatted"
-                stroke="#64748b"
-                tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}
+                stroke="#76766E"
+                tick={{ fill: '#9C9C93', fontSize: 11, fontFamily: 'monospace' }}
                 tickLine={false}
               />
               <YAxis
                 yAxisId="equity"
                 domain={yDomainEquity}
-                stroke="#64748b"
-                tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}
+                stroke="#76766E"
+                tick={{ fill: '#9C9C93', fontSize: 11, fontFamily: 'monospace' }}
                 tickFormatter={(val) => `$${Number(val).toLocaleString('en-US', { maximumFractionDigits: 0 })}`}
                 width={68}
               />
@@ -538,8 +538,8 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
                 <YAxis
                   yAxisId="delta"
                   orientation="right"
-                  stroke="#64748b"
-                  tick={{ fill: '#94a3b8', fontSize: 10, fontFamily: 'monospace' }}
+                  stroke="#76766E"
+                  tick={{ fill: '#9C9C93', fontSize: 10, fontFamily: 'monospace' }}
                   tickFormatter={(val) => `${val >= 0 ? '+' : ''}$${Number(val).toFixed(0)}`}
                   width={54}
                 />
@@ -550,12 +550,12 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
               <ReferenceLine
                 yAxisId="equity"
                 y={equityAnalytics.startEquityUsdt}
-                stroke="#475569"
+                stroke="#3A3A35"
                 strokeDasharray="3 3"
                 label={{
                   value: `Старт ($${equityAnalytics.startEquityUsdt.toLocaleString('en-US')})`,
                   position: 'insideBottomRight',
-                  fill: '#94a3b8',
+                  fill: '#9C9C93',
                   fontSize: 10,
                 }}
               />
@@ -616,11 +616,11 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
                 type="stepAfter"
                 dataKey="highWaterMarkUsdt"
                 name="Пик HWM"
-                stroke="#22d3ee"
+                stroke="#E8B34B"
                 strokeWidth={1.5}
                 strokeDasharray="4 4"
                 dot={false}
-                activeDot={{ r: 4, fill: '#22d3ee' }}
+                activeDot={{ r: 4, fill: '#E8B34B' }}
               />
 
               {/* Main Equity Curve Area */}
@@ -632,7 +632,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
                 stroke="#10b981"
                 strokeWidth={2.5}
                 fill="url(#rechartsEquityGrad)"
-                dot={{ r: 3.5, fill: '#10b981', stroke: '#020617', strokeWidth: 1.5 }}
+                dot={{ r: 3.5, fill: '#10b981', stroke: '#0A0A09', strokeWidth: 1.5 }}
                 activeDot={{ r: 6, fill: '#34d399', stroke: '#ffffff', strokeWidth: 1.5 }}
               />
             </ComposedChart>

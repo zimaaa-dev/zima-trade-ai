@@ -111,7 +111,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#070A12] text-slate-100 flex items-center justify-center p-4 relative overflow-hidden">
+    <div className="min-h-screen w-full bg-[#0A0A09] text-slate-100 flex items-center justify-center p-4 relative overflow-hidden">
       {/* Subtle Ambient Glow */}
       <div className="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 w-[560px] h-[320px] bg-cyan-500/10 blur-[120px] rounded-full" />
 

@@ -116,7 +116,7 @@ interface WalletPortfolioViewProps {
 }
 
 export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
-  mode = 'SHADOW',
+  mode = 'LIVE',
   activeExchange = 'OKX',
   okxDemoTrading = true,
   onRefreshHealth,
@@ -140,7 +140,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
 
   // Synchronized Filters for Equity Curve & Closed Trades
   const [timeWindow, setTimeWindow] = useState<TimeWindowFilter>('ALL');
-  const [modeFilter, setModeFilter] = useState<'ALL' | 'SHADOW' | 'LIVE'>('ALL');
+  const [modeFilter, setModeFilter] = useState<'ALL' | 'LIVE'>('ALL');
   const [botFilter, setBotFilter] = useState<string>('ALL');
   const [outcomeFilter, setOutcomeFilter] = useState<'ALL' | 'WIN' | 'LOSS'>('ALL');
   const [symbolQuery, setSymbolQuery] = useState<string>('');
@@ -579,7 +579,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
   const totalFees = summary?.totalFeesPaidUsdt ?? 0.06;
 
   return (
-    <div className="p-4 space-y-6 max-w-[1600px] mx-auto">
+    <div className="px-3 sm:px-5 py-5 space-y-5 w-full max-w-[1600px] mx-auto">
       {/* Top Header & Quick Actions */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -759,9 +759,9 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
       <div
         className={`bg-slate-900/95 border rounded-xl p-5 space-y-4 transition-colors ${
           riskTelemetry?.overallStatus === 'CRITICAL'
-            ? 'border-rose-500/70 shadow-[0_0_25px_rgba(244,63,94,0.12)]'
+            ? 'border-rose-500/70 '
             : riskTelemetry?.overallStatus === 'WARNING'
-            ? 'border-amber-500/60 shadow-[0_0_20px_rgba(245,158,11,0.08)]'
+            ? 'border-amber-500/60 '
             : 'border-slate-800'
         }`}
       >
@@ -1658,11 +1658,10 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
               <select
                 aria-label="Фильтр по режиму исполнения"
                 value={modeFilter}
-                onChange={(e) => setModeFilter(e.target.value as 'ALL' | 'SHADOW' | 'LIVE')}
+                onChange={(e) => setModeFilter(e.target.value as 'ALL' | 'LIVE')}
                 className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-200 focus:outline-none focus:border-cyan-500"
               >
                 <option value="ALL">Все режимы</option>
-                <option value="SHADOW">Режим 1 (Shadow)</option>
                 <option value="LIVE">Режим 2 (Live)</option>
               </select>
 
@@ -1765,7 +1764,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                           <td className="py-2.5 px-3">
                             <div className="font-bold text-white">{trade.symbol}</div>
                             <div className="text-[10px] text-slate-400">
-                              {trade.mode === 'SHADOW' ? 'Режим 1 (Shadow)' : 'Режим 2 (Live)'}
+                              {'LIVE · OKX'}
                             </div>
                           </td>
                           <td className="py-2.5 px-3 text-cyan-300">{trade.botName}</td>
@@ -1952,17 +1951,15 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
 
               <div
                 className={`mb-3 rounded-lg border px-3 py-2 text-[11px] font-mono leading-relaxed flex flex-col gap-1 ${
-                  effectiveMode === 'SHADOW'
-                    ? 'bg-cyan-950/35 border-cyan-500/30 text-cyan-200'
-                    : effectiveExchange === 'OKX' && effectiveOkxDemo
+                  
+                    effectiveExchange === 'OKX' && effectiveOkxDemo
                     ? 'bg-amber-950/35 border-amber-500/35 text-amber-200'
                     : 'bg-rose-950/30 border-rose-500/30 text-rose-200'
                 }`}
               >
                 <div>
-                  {effectiveMode === 'SHADOW'
-                    ? 'Площадка: локальная симуляция SHADOW — эти сделки НЕ отправлялись на биржу OKX.'
-                    : effectiveExchange === 'OKX' && effectiveOkxDemo
+                  {
+                    effectiveExchange === 'OKX' && effectiveOkxDemo
                     ? 'Площадка: OKX Demo Trading (виртуальный суб-счёт на OKX, отдельный от основного реального счёта).'
                     : `Площадка: реальный счёт ${effectiveExchange} LIVE.`}
                 </div>

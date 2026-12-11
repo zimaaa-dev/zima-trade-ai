@@ -12,6 +12,8 @@ import {
   Power,
   Lock,
   Bell,
+  Moon,
+  Pause,
 } from 'lucide-react';
 import { MetricTooltip } from './MetricTooltip.tsx';
 import type { SystemHealth, ExecutionMode, ExchangeId } from '../types.ts';
@@ -44,7 +46,6 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenNotifications,
 }) => {
   const isKillSwitch = health?.isKillSwitchActive ?? false;
-  const currentMode = health?.mode ?? 'SHADOW';
   const activeExchange: ExchangeId = health?.activeExchange ?? 'OKX';
   const isOkxDemo = health?.okxDemoTrading !== false;
   const drawdown = health?.drawdownPct ?? -1.42;
@@ -67,7 +68,7 @@ export const Header: React.FC<HeaderProps> = ({
       id: 'arena',
       label: 'Стратегии',
       icon: Zap,
-      hint: 'Торговые боты, веса факторов и калибровка параметров',
+      hint: 'Торговые боты, веса факторов и дирижёр нейросети',
     },
     {
       id: 'firewall',
@@ -101,139 +102,69 @@ export const Header: React.FC<HeaderProps> = ({
     },
   ];
 
+  const exchangeBtn = (isActive: boolean) =>
+    `px-2.5 py-1 rounded-md flex items-center gap-1.5 transition ${
+      isActive ? 'bg-white/[0.07] text-slate-50 font-semibold' : 'text-slate-400 hover:text-slate-200'
+    }`;
+
   return (
-    <header className="sticky top-0 z-50 w-full bg-[#070A12]/90 backdrop-blur-xl border-b border-white/[0.07]">
-      <div className="max-w-[1600px] mx-auto px-3 sm:px-4">
-        {/* Top Row: Minimalist Brand, Exchange Switcher, Segmented Account Mode, Balance & Safety Controls */}
-        <div className="min-h-14 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
-          {/* Brand + Exchange Selector (Bybit / OKX) */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center text-cyan-400">
+    <header className="sticky top-0 z-50 w-full bg-[#0A0A09]/90 backdrop-blur-xl border-b border-white/[0.07]">
+      <div className="max-w-[1600px] mx-auto px-3 sm:px-5">
+        <div className="min-h-14 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          {/* Brand + exchange */}
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="w-8 h-8 rounded-lg border border-white/[0.1] bg-slate-900 flex items-center justify-center text-cyan-400">
               <Activity className="w-4 h-4" />
             </div>
-            <div className="flex items-center gap-2">
-              <span className="font-bold tracking-tight text-sm sm:text-[15px] text-white whitespace-nowrap">
-                ZimaTrade
-              </span>
-              {/* Interactive Exchange Switcher: Bybit | OKX */}
-              <div className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-white/[0.1] text-[11px] font-mono">
-                <button
-                  type="button"
-                  onClick={() => onExchangeChange?.('BYBIT')}
-                  title={`Активный поток биржи Bybit V5 (${health?.pings.bybit ?? 24} мс)`}
-                  className={`px-2 py-0.5 rounded-md flex items-center gap-1 transition ${
-                    activeExchange === 'BYBIT'
-                      ? 'bg-cyan-500/25 text-cyan-300 font-bold border border-cyan-400/40'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${activeExchange === 'BYBIT' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
-                  <span>Bybit</span>
-                  <span className="hidden lg:inline text-[10px] text-slate-400">{health?.pings.bybit ?? 24}ms</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onExchangeChange?.('OKX')}
-                  title={`Активный поток биржи OKX V5 (${isOkxDemo ? 'OKX Demo Trading — виртуальный суб-счёт' : 'OKX Real — основной счёт'} · ${health?.pings.okx ?? 32} мс)`}
-                  className={`px-2 py-0.5 rounded-md flex items-center gap-1 transition ${
-                    activeExchange === 'OKX'
-                      ? 'bg-cyan-500/25 text-cyan-300 font-bold border border-cyan-400/40'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${activeExchange === 'OKX' ? 'bg-emerald-400' : 'bg-slate-600'}`} />
-                  <span>OKX</span>
-                  {activeExchange === 'OKX' && (
-                    <span className={`text-[9px] px-1 rounded font-bold ${isOkxDemo ? 'bg-amber-500/20 text-amber-300 border border-amber-400/30' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'}`}>
-                      {isOkxDemo ? 'DEMO' : 'REAL'}
-                    </span>
-                  )}
-                  <span className="hidden lg:inline text-[10px] text-slate-400">{health?.pings.okx ?? 32}ms</span>
-                </button>
-              </div>
+            <span className="font-bold tracking-tight text-[15px] text-slate-50 whitespace-nowrap">ZimaTrade</span>
+            <div className="flex items-center bg-slate-900 p-0.5 rounded-lg border border-white/[0.08] text-[11px] font-mono">
+              <button
+                type="button"
+                onClick={() => onExchangeChange?.('BYBIT')}
+                title={`Активный поток биржи Bybit V5 (${health?.pings.bybit ?? 24} мс)`}
+                className={exchangeBtn(activeExchange === 'BYBIT')}
+              >
+                <span>Bybit</span>
+                <span className="hidden lg:inline text-[10px] text-slate-500">{health?.pings.bybit ?? 24}ms</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onExchangeChange?.('OKX')}
+                title={`Активный поток биржи OKX V5 (${isOkxDemo ? 'OKX Demo Trading — виртуальный суб-счёт' : 'OKX Real — основной счёт'} · ${health?.pings.okx ?? 32} мс)`}
+                className={exchangeBtn(activeExchange === 'OKX')}
+              >
+                <span>OKX</span>
+                {activeExchange === 'OKX' && (
+                  <span className="text-[9px] px-1 rounded bg-white/[0.08] text-slate-300 font-bold">
+                    {isOkxDemo ? 'DEMO' : 'REAL'}
+                  </span>
+                )}
+                <span className="hidden lg:inline text-[10px] text-slate-500">{health?.pings.okx ?? 32}ms</span>
+              </button>
             </div>
           </div>
 
-          {/* Center: Strongly Highlighted Account Mode Switcher + Active Bot Profile Badge */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-white/[0.1] shrink-0 shadow-inner">
-              <button
-                type="button"
-                onClick={() => onModeChange('SHADOW')}
-                aria-pressed={currentMode === 'SHADOW'}
-                title="Локальная симуляция по живым котировкам активной биржи (ордера НЕ отправляются на OKX/Bybit)"
-                className={`px-2.5 sm:px-3.5 py-1 rounded-lg text-[11px] sm:text-xs transition-all flex items-center gap-1.5 whitespace-nowrap ${
-                  currentMode === 'SHADOW'
-                    ? 'bg-gradient-to-r from-cyan-500/30 to-blue-600/30 text-white font-bold border-2 border-cyan-400 shadow-[0_0_14px_rgba(34,211,238,0.28)]'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent opacity-75 hover:opacity-100'
-                }`}
-              >
-                <span className={`w-2 h-2 rounded-full shrink-0 ${currentMode === 'SHADOW' ? 'bg-emerald-400 animate-pulse' : 'bg-slate-600'}`} />
-                <span className="sm:hidden">Учебный</span>
-                <span className="hidden sm:inline">Учебный счет</span>
-                <span className={`hidden md:inline text-[10px] font-mono px-1.5 py-0.2 rounded ${
-                  currentMode === 'SHADOW' ? 'bg-cyan-400/20 text-cyan-200 border border-cyan-300/30' : 'text-slate-500'
-                }`}>
-                  ${(health?.capitalUsdt ?? 10).toFixed(0)}
-                </span>
-                {currentMode === 'SHADOW' && (
-                  <span className="hidden xl:inline-flex px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-emerald-500/25 text-emerald-300 border border-emerald-400/40">
-                    Симуляция
-                  </span>
-                )}
-              </button>
+          {/* Live status + balance + actions */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => onModeChange('LIVE')}
+              disabled={isKillSwitch}
+              aria-pressed="true"
+              title={
+                activeExchange === 'OKX' && isOkxDemo
+                  ? 'Торговля через API OKX в режиме OKX Demo Trading (виртуальный суб-счёт на бирже OKX)'
+                  : `Торговля реальными средствами через подключенный биржевой API (${activeExchange})`
+              }
+              className={`px-3 py-1.5 rounded-full border border-white/[0.09] bg-slate-900/70 text-xs font-semibold text-slate-100 flex items-center gap-2 whitespace-nowrap transition ${
+                isKillSwitch ? 'opacity-40 cursor-not-allowed' : 'hover:border-white/[0.18]'
+              }`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isKillSwitch ? 'bg-slate-500' : 'bg-rose-400 animate-pulse'}`} />
+              <span>{activeExchange === 'OKX' && isOkxDemo ? 'LIVE · OKX Demo' : 'Реальный LIVE'}</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => onModeChange('LIVE')}
-                disabled={isKillSwitch}
-                aria-pressed={currentMode === 'LIVE'}
-                title={
-                  activeExchange === 'OKX' && isOkxDemo
-                    ? 'Торговля через API OKX в режиме OKX Demo Trading (виртуальный суб-счёт на бирже OKX)'
-                    : `Торговля реальными средствами через подключенный биржевой API (${activeExchange})`
-                }
-                className={`px-2.5 sm:px-3.5 py-1 rounded-lg text-[11px] sm:text-xs transition-all flex items-center gap-1.5 whitespace-nowrap ${
-                  isKillSwitch
-                    ? 'opacity-40 cursor-not-allowed text-slate-600 border border-transparent'
-                    : currentMode === 'LIVE'
-                    ? 'bg-gradient-to-r from-rose-500/35 to-orange-600/30 text-white font-bold border-2 border-rose-400 shadow-[0_0_16px_rgba(244,63,94,0.35)]'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent opacity-75 hover:opacity-100'
-                }`}
-              >
-                <span className={`w-2 h-2 rounded-full shrink-0 ${currentMode === 'LIVE' ? 'bg-rose-400 animate-ping' : 'bg-slate-600'}`} />
-                <span className="sm:hidden">LIVE</span>
-                <span className="hidden sm:inline">
-                  {activeExchange === 'OKX' && isOkxDemo ? 'LIVE · OKX Demo' : 'Реальный LIVE'}
-                </span>
-                {currentMode === 'LIVE' && (
-                  <span className="hidden xl:inline-flex px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider bg-rose-500/30 text-rose-200 border border-rose-400/50">
-                    Активен
-                  </span>
-                )}
-              </button>
-            </div>
-
-            {health?.activeBotProfile && (
-              <button
-                type="button"
-                onClick={() => onSelectTab('arena')}
-                title="Текущий активный профиль всех стратегий"
-                className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-400/35 text-xs transition shrink-0"
-              >
-                <Zap className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                <span className="text-slate-300 font-medium">{health.activeBotProfile.label}</span>
-                <span className="font-mono font-bold text-cyan-300 bg-slate-950/90 px-1.5 py-0.5 rounded border border-cyan-400/30 text-[11px]">
-                  {health.activeBotProfile.riskPerTradePct}% · {health.activeBotProfile.leverage}x
-                </span>
-              </button>
-            )}
-          </div>
-
-          {/* Right: Clean Metrics & Minimalist Actions */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            {/* Balance & Drawdown inline */}
-            <div className="hidden lg:flex items-center gap-3 text-xs font-mono tabular-nums pr-2 border-r border-white/[0.07]">
+            <div className="hidden lg:flex items-center gap-3 text-xs font-mono tabular-nums pl-3 border-l border-white/[0.07]">
               <button
                 type="button"
                 onClick={() => onSelectTab('wallet')}
@@ -245,42 +176,41 @@ export const Header: React.FC<HeaderProps> = ({
                     ? `Рабочий лимит: $${health.capitalUsdt.toFixed(2)} USDT (на счёте OKX: $${health.okxAccountEquityUsdt.toFixed(2)} USDT)`
                     : 'Открыть баланс и кривую капитала'
                 }
-                className="flex items-center gap-1.5 text-slate-300 hover:text-white transition"
+                className="flex items-baseline gap-1.5 text-slate-300 hover:text-white transition"
               >
                 <span className="text-slate-500 font-sans">
-                  {health?.mode === 'LIVE' && health?.tradingCapitalCapUsdt ? 'Лимит:' : 'Баланс:'}
+                  {health?.mode === 'LIVE' && health?.tradingCapitalCapUsdt ? 'Лимит' : 'Баланс'}
                 </span>
-                <span className="font-semibold text-white">
+                <span className="font-semibold text-slate-50">
                   ${walletBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
                 {health?.mode === 'LIVE' &&
                   health?.tradingCapitalCapUsdt &&
                   typeof health?.okxAccountEquityUsdt === 'number' &&
                   health.okxAccountEquityUsdt > health.capitalUsdt && (
-                    <span className="text-[10px] text-amber-300/85 hidden xl:inline">
+                    <span className="text-[10px] text-slate-500 hidden xl:inline">
                       / ${health.okxAccountEquityUsdt.toLocaleString('en-US', { maximumFractionDigits: 0 })}
                     </span>
                   )}
               </button>
 
-              <span className="text-slate-700" aria-hidden="true">·</span>
-
               <MetricTooltip metric="DAILY_DRAWDOWN" value={Math.abs(drawdown)} showIcon={false}>
                 <span className="text-slate-400">
-                  Риск дня:{' '}
-                  <strong className={drawdown <= -4.0 ? 'text-rose-400' : 'text-emerald-400'}>
+                  Риск дня{' '}
+                  <strong className={drawdown <= -4.0 ? 'text-rose-400' : 'text-slate-200'}>
                     {drawdown >= 0 ? '0.0%' : `${drawdown.toFixed(2)}%`}
                   </strong>
                 </span>
               </MetricTooltip>
+
               {health?.nightModeEnabled !== false && health?.sessionProfile?.isNightSession && (
                 <button
                   type="button"
                   onClick={() => onSelectTab('settings')}
                   title={`${health.sessionProfile.sessionLabel} · Риск ×${health.sessionProfile.riskMultiplier.toFixed(2)} · Спред ≤ ${health.sessionProfile.maxSpreadBpsLimit.toFixed(1)} bps`}
-                  className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-400/30 hover:bg-indigo-500/25 transition"
+                  className="flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/[0.05] text-slate-300 border border-white/[0.09] hover:bg-white/[0.1] transition"
                 >
-                  🌙 ×{health.sessionProfile.riskMultiplier}
+                  <Moon className="w-3 h-3" />×{health.sessionProfile.riskMultiplier}
                 </button>
               )}
               {health?.macroGuardEnabled !== false && health?.macroWindowStatus?.isBlocked && (
@@ -288,22 +218,18 @@ export const Header: React.FC<HeaderProps> = ({
                   type="button"
                   onClick={() => onSelectTab('settings')}
                   title={health.macroWindowStatus.activeWindowLabel || 'Макро-пауза новых входов'}
-                  className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 hover:bg-amber-500/30 transition animate-pulse"
+                  className="flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-400/30 hover:bg-amber-500/25 transition"
                 >
-                  ⏸️ Макро-окно ({health.macroWindowStatus.minutesRemaining}м)
+                  <Pause className="w-3 h-3" />
+                  Макро-окно ({health.macroWindowStatus.minutesRemaining}м)
                 </button>
               )}
             </div>
 
-            {/* Notification Center Bell */}
             <button
               type="button"
               onClick={onOpenNotifications}
-              className={`relative p-1.5 rounded-lg border transition ${
-                unreadNotificationsCount > 0
-                  ? 'bg-cyan-500/15 border-cyan-400/50 text-cyan-300 hover:bg-cyan-500/25'
-                  : 'bg-slate-900/80 hover:bg-slate-800 text-slate-400 hover:text-white border-white/[0.07]'
-              }`}
+              className="relative p-2 rounded-lg border border-white/[0.09] bg-transparent hover:bg-white/[0.05] text-slate-400 hover:text-slate-100 transition"
               title={
                 unreadNotificationsCount > 0
                   ? `Центр уведомлений: ${unreadNotificationsCount} новых`
@@ -312,41 +238,39 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Bell className="w-4 h-4" />
               {unreadNotificationsCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-cyan-400 text-slate-950 font-mono font-bold text-[9px] shadow-sm animate-pulse">
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-cyan-400 text-slate-950 font-mono font-bold text-[9px]">
                   {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
                 </span>
               )}
             </button>
 
-            {/* Operator Security & Auth Settings Button */}
             {onOpenAuthSettings && (
               <button
                 type="button"
                 onClick={onOpenAuthSettings}
-                className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 text-emerald-300 border border-emerald-500/30 text-xs font-mono font-medium transition flex items-center gap-1.5"
+                className="p-2 sm:px-2.5 rounded-lg border border-white/[0.09] bg-transparent hover:bg-white/[0.05] text-slate-300 text-xs font-medium transition flex items-center gap-1.5"
                 title="Безопасность, смена пароля/PIN-кода и блокировка терминала"
               >
-                <Lock className="w-3.5 h-3.5 text-emerald-400" />
+                <Lock className="w-3.5 h-3.5 text-slate-400" />
                 <span className="hidden lg:inline">{operatorUsername || 'admin'}</span>
               </button>
             )}
 
-            {/* Kill-Switch Status / Emergency Stop */}
             {isKillSwitch ? (
               <button
                 type="button"
                 onClick={onKillSwitchReset}
-                className="px-2 sm:px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-200 text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap"
+                className="px-3 py-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap"
                 title="Снять аварийную блокировку и возобновить работу"
               >
-                <RefreshCw className="w-3.5 h-3.5 text-rose-400" />
+                <RefreshCw className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Разблокировать</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={onKillSwitchTrigger}
-                className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg bg-slate-900/90 hover:bg-rose-950/70 text-slate-400 hover:text-rose-300 border border-white/[0.07] hover:border-rose-500/40 text-xs font-medium transition flex items-center gap-1.5"
+                className="px-2.5 py-2 rounded-lg border border-white/[0.09] bg-transparent hover:border-rose-500/40 hover:bg-rose-500/10 text-slate-300 hover:text-rose-300 text-xs font-medium transition flex items-center gap-1.5"
                 title="Экстренно закрыть все сделки и поставить ботов на паузу"
               >
                 <Power className="w-3.5 h-3.5 text-rose-400" />
@@ -356,7 +280,6 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Bottom Row: Sleek Minimalist Navigation Tabs */}
         <nav className="flex items-center gap-1 overflow-x-auto scrollbar-none -mb-px">
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -367,10 +290,10 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => onSelectTab(tab.id)}
                 title={tab.hint}
-                className={`px-3 sm:px-3.5 py-2.5 text-xs font-medium transition-all flex items-center gap-1.5 sm:gap-2 border-b-2 whitespace-nowrap shrink-0 ${
+                className={`px-3 py-2.5 text-[13px] font-medium transition flex items-center gap-2 border-b-2 whitespace-nowrap shrink-0 ${
                   isActive
-                    ? 'border-cyan-400 text-white bg-white/[0.03]'
-                    : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-white/[0.015]'
+                    ? 'border-cyan-400 text-slate-50'
+                    : 'border-transparent text-slate-400 hover:text-slate-100'
                 }`}
               >
                 <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-cyan-400' : 'text-slate-500'}`} />

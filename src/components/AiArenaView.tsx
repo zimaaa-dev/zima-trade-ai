@@ -159,7 +159,7 @@ const RewardSparklineSvg: React.FC<{ history: RewardHistoryPoint[] }> = ({ histo
           cx={p.x}
           cy={p.y}
           r={idx === pts.length - 1 ? 3.2 : 2}
-          fill={idx === pts.length - 1 ? '#22d3ee' : strokeColor}
+          fill={idx === pts.length - 1 ? '#E8B34B' : strokeColor}
         >
           <title>
             {p.pt.label}: {p.pt.reward >= 0 ? '+' : ''}
@@ -187,7 +187,6 @@ export const AiArenaView: React.FC = () => {
     xaiDecisions?: XaiDecisionRecord[];
   } | null>(null);
   const [tickingBot, setTickingBot] = useState<boolean>(false);
-  const [trainingBotId, setTrainingBotId] = useState<string | null>(null);
 
   // Expanded config drawer per botId
   const [editingBotId, setEditingBotId] = useState<string | null>(null);
@@ -222,35 +221,6 @@ export const AiArenaView: React.FC = () => {
   const [testingTg, setTestingTg] = useState<boolean>(false);
   const [syncingTg, setSyncingTg] = useState<boolean>(false);
 
-  // Market Trend & Autonomous Retraining Recommendation Monitor
-  const [trendAudit, setTrendAudit] = useState<{
-    regime: string;
-    marketRegime?: string;
-    regimeTitle: string;
-    regimeSummary: string;
-    regimeDescription?: string;
-    recommendedCommand?: string;
-    totalPairsScanned?: number;
-    advancersCount?: number;
-    declinersCount?: number;
-    marketBreadthPct?: number;
-    topGainers?: Array<{ symbol: string; priceChangePct: number; turnover24h: number; atrPct: number; price: number }>;
-    topLosers?: Array<{ symbol: string; priceChangePct: number; turnover24h: number; atrPct: number; price: number }>;
-    topTrendingSymbols?: string[];
-    btcChange24hPct: number;
-    ethChange24hPct: number;
-    solChange24hPct: number;
-    avgAtrPct: number;
-    isRetrainingRecommended: boolean;
-    retrainingReason: string;
-    hoursSinceLastTrain: number;
-    autoAdaptationActive?: boolean;
-    lastAutoAdaptedAt?: number;
-  } | null>(null);
-  const [autoAdaptEnabled, setAutoAdaptEnabled] = useState<boolean>(true);
-  const [isSyncingAdapt, setIsSyncingAdapt] = useState<boolean>(false);
-  const [isAuditingTrends, setIsAuditingTrends] = useState<boolean>(false);
-  const [copiedCmd, setCopiedCmd] = useState<boolean>(false);
   const lastSlowMetaFetchTs = useRef<number>(0);
 
   // AI Strategy Conductor (Ollama Cloud 14-Strategy Adaptive Portfolio Orchestrator)
@@ -259,88 +229,6 @@ export const AiArenaView: React.FC = () => {
   const [runningConductor, setRunningConductor] = useState<boolean>(false);
   const [conductorError, setConductorError] = useState<string | null>(null);
 
-  // Stage 5: Shadow Learning Candidates & Evaluation State
-  const [shadowCandidates, setShadowCandidates] = useState<any[]>([]);
-  const [shadowTrades, setShadowTrades] = useState<any[]>([]);
-  const [shadowEvaluations, setShadowEvaluations] = useState<any[]>([]);
-  const [shadowOpenPositions, setShadowOpenPositions] = useState<any[]>([]);
-  const [shadowLabSummary, setShadowLabSummary] = useState<{
-    openShadowPositionsCount: number;
-    shadowTradesCount: number;
-    shadowNetPnlUsdt: number;
-  }>({ openShadowPositionsCount: 0, shadowTradesCount: 0, shadowNetPnlUsdt: 0 });
-  const [evaluatingShadow, setEvaluatingShadow] = useState<boolean>(false);
-  const [creatingShadowCand, setCreatingShadowCand] = useState<boolean>(false);
-  const [newShadowBaseId, setNewShadowBaseId] = useState<string>('agent-onnx-ppo-v2');
-  const [newShadowLabel, setNewShadowLabel] = useState<string>('v3-shadow-test');
-
-  const fetchShadowLearning = async () => {
-    try {
-      const res = await fetch('/api/shadow/learning').catch(() => null);
-      if (!res || !res.ok) return;
-      const ct = res.headers.get('content-type') || '';
-      if (!ct.includes('application/json')) return;
-      const data = await res.json();
-      if (data?.ok) {
-        setShadowCandidates(data.candidates || []);
-        setShadowTrades(data.trades || []);
-        setShadowEvaluations(data.evaluations || []);
-        if (Array.isArray(data.shadowOpenPositions)) {
-          setShadowOpenPositions(data.shadowOpenPositions);
-        }
-        if (data.shadowLabSummary) {
-          setShadowLabSummary(data.shadowLabSummary);
-        }
-      }
-    } catch {
-      // ignore fetch error
-    }
-  };
-
-  useEffect(() => {
-    fetchShadowLearning();
-    const shTimer = setInterval(fetchShadowLearning, 10000);
-    return () => clearInterval(shTimer);
-  }, []);
-
-  const handleRunShadowEvaluation = async () => {
-    setEvaluatingShadow(true);
-    try {
-      const res = await fetch('/api/shadow/evaluate', { method: 'POST' });
-      const data = await res.json();
-      if (res.ok && data?.ok) {
-        setShadowCandidates(data.candidates || []);
-        setShadowEvaluations(data.evaluations || []);
-      }
-    } catch {
-      // ignore
-    } finally {
-      setEvaluatingShadow(false);
-    }
-  };
-
-  const handleCreateShadowCandidate = async () => {
-    setCreatingShadowCand(true);
-    try {
-      const res = await fetch('/api/shadow/candidates', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          baseStrategyId: newShadowBaseId,
-          versionLabel: newShadowLabel.trim() || `shadow-${Date.now().toString().slice(-4)}`,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data?.ok) {
-        setShadowCandidates(data.candidates || []);
-        setNewShadowLabel(`v${(data.candidates?.length || 2) + 1}-shadow-test`);
-      }
-    } catch {
-      // ignore
-    } finally {
-      setCreatingShadowCand(false);
-    }
-  };
   const [showConductorHistory, setShowConductorHistory] = useState<boolean>(false);
   const [strategyFilter, setStrategyFilter] = useState<'ALL' | 'COMBO' | 'STANDBY'>('ALL');
 
@@ -399,88 +287,6 @@ export const AiArenaView: React.FC = () => {
       }
     } catch (err: any) {
       setConductorError(err.message || 'Ошибка переключения авто-анализа ИИ');
-    }
-  };
-
-  const fetchTrendAudit = async () => {
-    try {
-      const res = await fetch('/api/ai/trend-audit');
-      if (res.ok) {
-        const data = await res.json();
-        setTrendAudit(data);
-        if (typeof data.autoAdaptationActive === 'boolean') {
-          setAutoAdaptEnabled(data.autoAdaptationActive);
-        }
-      }
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleToggleAutoAdapt = async () => {
-    const nextVal = !autoAdaptEnabled;
-    setAutoAdaptEnabled(nextVal);
-    try {
-      const res = await fetch('/api/bots/auto-adapt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: nextVal, syncNow: true }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.audit) setTrendAudit(data.audit);
-        fetchAgentsAndBots();
-        setPromotionStatus({
-          type: 'success',
-          text: nextVal
-            ? 'Онлайн-радар режима рынка включен (работает тихо в фоне, без уведомлений в Telegram).'
-            : 'Онлайн-радар режима переключён в ручной режим.',
-        });
-      }
-    } catch (err: any) {
-      console.error(err);
-    }
-  };
-
-  const handleInstantAutoAdaptSync = async () => {
-    setIsSyncingAdapt(true);
-    try {
-      const res = await fetch('/api/bots/auto-adapt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ syncNow: true }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.audit) setTrendAudit(data.audit);
-        fetchAgentsAndBots();
-        setPromotionStatus({
-          type: 'success',
-          text: 'Параметры ботов мгновенно синхронизированы с текущим рынком без задержек (Zero-Lag Adaptation)!',
-        });
-      }
-    } catch (err: any) {
-      setPromotionStatus({
-        type: 'error',
-        text: `Ошибка синхронизации: ${err.message}`,
-      });
-    } finally {
-      setIsSyncingAdapt(false);
-    }
-  };
-
-  const handleForceAudit = async () => {
-    setIsAuditingTrends(true);
-    try {
-      const res = await fetch('/api/ai/trend-audit/check-now', { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.audit) setTrendAudit(data.audit);
-      }
-    } catch {
-      // ignore
-    } finally {
-      setIsAuditingTrends(false);
     }
   };
 
@@ -583,14 +389,11 @@ export const AiArenaView: React.FC = () => {
 
   useEffect(() => {
     fetchAgentsAndBots();
-    fetchTrendAudit();
     fetchConductorStatus();
     const timer = setInterval(fetchAgentsAndBots, 5000);
-    const trendTimer = setInterval(fetchTrendAudit, 45000);
     const conductorTimer = setInterval(fetchConductorStatus, 30000);
     return () => {
       clearInterval(timer);
-      clearInterval(trendTimer);
       clearInterval(conductorTimer);
     };
   }, []);
@@ -764,42 +567,6 @@ export const AiArenaView: React.FC = () => {
     }
   };
 
-  const handleTrainEpoch = async (agentId: string, botName: string) => {
-    setTrainingBotId(agentId);
-    setPromotionStatus(null);
-    try {
-      const res = await fetch('/api/bots/train-epoch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ agentId, interval: '5' }),
-      });
-      const data = await res.json();
-      if (res.ok && data.reports && data.reports.length > 0) {
-        const rep = data.reports[0];
-        setPromotionStatus({
-          type: 'success',
-          text:
-            agentId === 'ALL'
-              ? `Завершена пакетная калибровка на исторических свечах (5m) для всех ${data.reports.length} стратегий.`
-              : `Цикл #${rep.epochsTrained} («${botName}») откалиброван на рыночных свечах: протестировано ${rep.simulatedTrades} сетапов, WinRate ${rep.winRatePct}%, прирост ${rep.epochReward >= 0 ? '+' : ''}${rep.epochReward.toFixed(2)}R.`,
-        });
-        await fetchAgentsAndBots();
-      } else {
-        setPromotionStatus({
-          type: 'error',
-          text: data.error || 'Не удалось выполнить цикл калибровки',
-        });
-      }
-    } catch (err: any) {
-      setPromotionStatus({
-        type: 'error',
-        text: `Ошибка калибровки: ${err.message}`,
-      });
-    } finally {
-      setTrainingBotId(null);
-    }
-  };
-
   const handleResetBrain = async (agentId: string, botName: string) => {
     setSavingBotId(agentId);
     try {
@@ -848,38 +615,6 @@ export const AiArenaView: React.FC = () => {
       setPromotionStatus({
         type: 'error',
         text: `Ошибка изменения статуса бота: ${err.message}`,
-      });
-    } finally {
-      setSavingBotId(null);
-    }
-  };
-
-  const handleToggleAgentMode = async (agent: AgentItem) => {
-    const nextMode = agent.mode === 'SHADOW' ? 'LIVE' : 'SHADOW';
-    setSavingBotId(agent.agentId);
-    try {
-      const res = await fetch('/api/bots/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          agentId: agent.agentId,
-          mode: nextMode,
-        }),
-      });
-      if (res.ok) {
-        setPromotionStatus({
-          type: 'success',
-          text:
-            nextMode === 'LIVE'
-              ? `Стратегия «${agent.name}» переведена из обкатки SHADOW в боевой режим LIVE.`
-              : `Стратегия «${agent.name}» переведена в изолированный режим SHADOW-ОБКАТКА.`,
-        });
-        await fetchAgentsAndBots();
-      }
-    } catch (err: any) {
-      setPromotionStatus({
-        type: 'error',
-        text: `Ошибка переключения режима стратегии: ${err.message}`,
       });
     } finally {
       setSavingBotId(null);
@@ -1064,7 +799,7 @@ export const AiArenaView: React.FC = () => {
   const standbyCount = Math.max(0, agents.length - activeCount);
 
   return (
-    <div className="p-3 sm:p-4 space-y-6 max-w-[1600px] mx-auto overflow-x-hidden">
+    <div className="px-3 sm:px-5 py-5 space-y-5 w-full max-w-[1600px] mx-auto overflow-x-hidden">
       {/* Top Banner */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start sm:items-center gap-3 min-w-0">
@@ -1098,17 +833,7 @@ export const AiArenaView: React.FC = () => {
             <span>+ ТГ-каналы и новости ({newsChannels.filter((c) => c.isEnabled !== false && c.status !== 'BANNED').length})</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleTrainEpoch('ALL', 'Все стратегии')}
-            disabled={trainingBotId !== null}
-            className="px-3 py-2 bg-cyan-950/90 hover:bg-cyan-900 text-cyan-300 rounded-lg text-xs font-mono font-semibold transition flex items-center gap-1.5 border border-cyan-500/40"
-            title="Загрузить исторические свечи (5m) и провести калибровку для всех ботов"
-          >
-            <Sparkles className={`w-3.5 h-3.5 shrink-0 ${trainingBotId === 'ALL' ? 'animate-spin text-cyan-300' : 'text-cyan-400'}`} />
-            <span>{trainingBotId === 'ALL' ? 'Калибровка...' : 'Откалибровать все'}</span>
-          </button>
-
+          
           <button
             type="button"
             onClick={handleTriggerBotTick}
@@ -1434,256 +1159,6 @@ export const AiArenaView: React.FC = () => {
             )}
           </div>
         ) : null}
-      </div>
-
-      {/* Market Regime Shift & Retraining Recommendation Monitor */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-3.5 shadow-lg">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-purple-500/15 border border-purple-500/30 text-purple-400 flex items-center justify-center shrink-0">
-              <TrendingUp className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-xs sm:text-sm font-bold text-white">
-                  Анализатор рыночных режимов & Детектор сдвига трендов
-                </h3>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-400/30">
-                  Bybit / OKX Linear
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                Мониторинг трендов 24ч, волатильности ATR и актуальности весов стратегий
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {trendAudit && (
-              <span
-                className={`px-3 py-1 rounded-lg text-xs font-semibold border flex items-center gap-1.5 ${
-                  trendAudit.regime === 'STRONG_BULL'
-                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                    : trendAudit.regime === 'STRONG_BEAR'
-                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                    : trendAudit.regime === 'HIGH_VOLATILITY'
-                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                    : 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300'
-                }`}
-              >
-                <span>{trendAudit.regimeTitle}</span>
-              </span>
-            )}
-
-            <button
-              type="button"
-              onClick={handleForceAudit}
-              disabled={isAuditingTrends}
-              className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs font-mono font-medium transition flex items-center gap-1.5 border border-slate-700"
-              title="Принудительно пересчитать тренды и отправить рекомендацию в Telegram при необходимости"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isAuditingTrends ? 'animate-spin text-cyan-400' : 'text-slate-400'}`} />
-              <span className="hidden sm:inline">{isAuditingTrends ? 'Анализ...' : 'Проверить сейчас'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Market Breadth & Altcoin Screener Metrics */}
-        {trendAudit && (
-          <div className="space-y-3 font-mono text-xs">
-            {/* Market Breadth Header Line */}
-            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-950/80 border border-slate-800/80 text-[11px]">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-slate-300 font-bold">Охват рынка (Bybit / OKX):</span>
-                <span className="text-cyan-300 font-semibold">{trendAudit.totalPairsScanned || 150}+ пар USDT</span>
-              </div>
-              <div className="flex items-center gap-3 text-slate-400">
-                <span>Растут: <b className="text-emerald-400">{trendAudit.advancersCount ?? '—'}</b></span>
-                <span>Падают: <b className="text-rose-400">{trendAudit.declinersCount ?? '—'}</b></span>
-                <span>Ширина рынка: <b className="text-cyan-300">{trendAudit.marketBreadthPct ?? 50}%</b></span>
-                <span>Ср. волатильность: <b className="text-amber-300">ATR {trendAudit.avgAtrPct}%</b></span>
-              </div>
-            </div>
-
-            {/* Top Trending Altcoins (Gainers & Losers) */}
-            {trendAudit.topGainers && trendAudit.topGainers.length > 0 && (
-              <div className="p-3 rounded-lg bg-slate-950/90 border border-slate-800/90 space-y-2">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-purple-300 font-bold flex items-center gap-1.5">
-                    <TrendingUp className="w-3.5 h-3.5 text-purple-400" />
-                    <span>🔥 Топ лидеры трендов (Импульсы & Пампы рынка):</span>
-                  </span>
-                  <span className="text-[10px] text-slate-400">Боты торгуют в приоритете L2</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {trendAudit.topGainers.map((g) => (
-                    <div
-                      key={g.symbol}
-                      className="px-2.5 py-1.5 rounded-lg bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 flex items-center gap-2 text-xs"
-                      title={`24h оборот: $${(g.turnover24h / 1e6).toFixed(1)}M, ATR ${g.atrPct}%`}
-                    >
-                      <span className="font-bold text-white">{g.symbol}</span>
-                      <span className="font-semibold text-emerald-400">+{g.priceChangePct.toFixed(2)}%</span>
-                      <span className="text-[10px] text-slate-400 font-mono">${(g.turnover24h / 1e6).toFixed(0)}M</span>
-                    </div>
-                  ))}
-                  {trendAudit.topLosers && trendAudit.topLosers.slice(0, 3).map((l) => (
-                    <div
-                      key={l.symbol}
-                      className="px-2.5 py-1.5 rounded-lg bg-rose-950/40 border border-rose-500/30 text-rose-300 flex items-center gap-2 text-xs"
-                      title={`24h оборот: $${(l.turnover24h / 1e6).toFixed(1)}M, ATR ${l.atrPct}%`}
-                    >
-                      <span className="font-bold text-white">{l.symbol}</span>
-                      <span className="font-semibold text-rose-400">{l.priceChangePct.toFixed(2)}%</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Core Anchors (BTC, ETH, SOL) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-              <div className="p-2 rounded-lg bg-slate-950/80 border border-slate-800/80">
-                <span className="text-[10px] text-slate-500 uppercase">BTCUSDT (Якорь)</span>
-                <div className={`text-sm font-bold mt-0.5 ${trendAudit.btcChange24hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                  {trendAudit.btcChange24hPct >= 0 ? '+' : ''}{trendAudit.btcChange24hPct.toFixed(2)}%
-                </div>
-              </div>
-              <div className="p-2 rounded-lg bg-slate-950/80 border border-slate-800/80">
-                <span className="text-[10px] text-slate-500 uppercase">ETHUSDT (Якорь)</span>
-                <div className={`text-sm font-bold mt-0.5 ${trendAudit.ethChange24hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                  {trendAudit.ethChange24hPct >= 0 ? '+' : ''}{trendAudit.ethChange24hPct.toFixed(2)}%
-                </div>
-              </div>
-              <div className="p-2 rounded-lg bg-slate-950/80 border border-slate-800/80">
-                <span className="text-[10px] text-slate-500 uppercase">SOLUSDT (L1)</span>
-                <div className={`text-sm font-bold mt-0.5 ${trendAudit.solChange24hPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                  {trendAudit.solChange24hPct >= 0 ? '+' : ''}{trendAudit.solChange24hPct.toFixed(2)}%
-                </div>
-              </div>
-              <div className="p-2 rounded-lg bg-slate-950/80 border border-slate-800/80">
-                <span className="text-[10px] text-slate-500 uppercase">Режим алгоритмов</span>
-                <div className="text-xs font-bold text-cyan-300 mt-1 truncate">
-                  ⚡ 150+ пар в пуле
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Zero-Lag Adaptive Engine & Market Regime Control */}
-        {trendAudit && (
-          <div className="space-y-2.5">
-            <div
-              className={`p-3.5 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-3 ${
-                autoAdaptEnabled
-                  ? 'bg-emerald-950/20 border-emerald-500/30 text-emerald-200'
-                  : 'bg-amber-950/25 border-amber-500/40 text-amber-200'
-              }`}
-            >
-              <div className="flex items-start gap-3 min-w-0">
-                <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border mt-0.5 ${
-                    autoAdaptEnabled
-                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
-                      : 'bg-amber-500/15 border-amber-500/40 text-amber-400'
-                  }`}
-                >
-                  <Cpu className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold text-white tracking-wide">
-                      {autoAdaptEnabled
-                        ? 'ОНЛАЙН-РАДАР РЕЖИМА РЫНКА (Тихий фон без пушей)'
-                        : 'ОНЛАЙН-РАДАР В РУЧНОМ РЕЖИМЕ'}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase font-mono tracking-wider border ${
-                        (trendAudit.marketRegime || trendAudit.regime) === 'ALT_SEASON_MOMENTUM' || (trendAudit.marketRegime || trendAudit.regime) === 'ALT_SEASON_EXPANSION'
-                          ? 'bg-purple-950/60 border-purple-500/40 text-purple-300'
-                          : (trendAudit.marketRegime || trendAudit.regime) === 'HIGH_VOLATILITY_EXPANSION' || (trendAudit.marketRegime || trendAudit.regime) === 'HIGH_VOLATILITY'
-                          ? 'bg-rose-950/60 border-rose-500/40 text-rose-300'
-                          : (trendAudit.marketRegime || trendAudit.regime) === 'MARKET_DUMP' || (trendAudit.marketRegime || trendAudit.regime) === 'MARKET_WIDE_DUMP'
-                          ? 'bg-red-950/60 border-red-500/40 text-red-300'
-                          : 'bg-cyan-950/60 border-cyan-500/40 text-cyan-300'
-                      }`}
-                    >
-                      {trendAudit.regimeTitle || trendAudit.marketRegime || trendAudit.regime || 'RANGE_CHOP'}
-                    </span>
-                    <span className="text-[10px] font-mono text-slate-400">
-                      (срез: {trendAudit.hoursSinceLastTrain}ч назад)
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">
-                    {autoAdaptEnabled
-                      ? trendAudit.regimeSummary ||
-                        trendAudit.regimeDescription ||
-                        'Определяет фазу рынка в реальном времени (флэт / рост / обвал) для защиты от контртрендовых входов, без спама в Telegram. Веса Trend-Grid зафиксированы.'
-                      : trendAudit.retrainingReason}
-                  </p>
-                </div>
-              </div>
-
-              {/* Action Controls */}
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {/* Radar Toggle */}
-                <button
-                  type="button"
-                  onClick={handleToggleAutoAdapt}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition flex items-center gap-1.5 shadow-sm ${
-                    autoAdaptEnabled
-                      ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-500/50 text-emerald-300'
-                      : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
-                  }`}
-                  title="Включить / отключить фоновый онлайн-радар режима рынка"
-                >
-                  <Zap className={`w-3.5 h-3.5 ${autoAdaptEnabled ? 'text-emerald-400' : 'text-slate-400'}`} />
-                  <span>{autoAdaptEnabled ? 'Радар ВКЛ' : 'Включить радар'}</span>
-                </button>
-
-                {/* Instant Sync Button */}
-                <button
-                  type="button"
-                  onClick={handleInstantAutoAdaptSync}
-                  disabled={isSyncingAdapt}
-                  className="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-semibold rounded-lg text-xs transition flex items-center gap-1.5 shadow-sm"
-                  title="Обновить текущий срез рынка без отправки уведомления"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingAdapt ? 'animate-spin' : ''}`} />
-                  <span>{isSyncingAdapt ? 'Обновление...' : 'Обновить срез'}</span>
-                </button>
-
-                {/* Copy Terminal Command for offline deep historical backtesting */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const cmd = trendAudit.recommendedCommand || 'python3 scripts/train_pc.py --epochs 5';
-                    navigator.clipboard.writeText(cmd);
-                    setCopiedCmd(true);
-                    setTimeout(() => setCopiedCmd(false), 2000);
-                  }}
-                  className="px-2.5 py-1.5 bg-black/60 hover:bg-black/80 border border-white/[0.08] text-slate-300 hover:text-white rounded-lg text-xs font-mono transition flex items-center gap-1 shrink-0"
-                  title="Скопировать команду глубокого обучения для ПК"
-                >
-                  {copiedCmd ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Terminal className="w-3.5 h-3.5 text-slate-400" />}
-                  <span>{copiedCmd ? 'Скопировано!' : 'train_pc.py'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Offline warning if radar is intentionally turned off */}
-            {!autoAdaptEnabled && trendAudit.isRetrainingRecommended && (
-              <div className="px-3 py-2 rounded-lg bg-amber-950/40 border border-amber-500/30 text-amber-300 text-xs flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>
-                  Онлайн-радар режима отключен: рекомендуется включить радар или обновить калибровку.
-                </span>
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Collapsible Inline News & Telegram Channels Manager */}
@@ -2079,8 +1554,6 @@ export const AiArenaView: React.FC = () => {
       {/* Interactive Recharts Reward Curve Section */}
       <RewardCurveChart
         agents={agents}
-        trainingBotId={trainingBotId}
-        onTrainEpoch={handleTrainEpoch}
         onResetBrain={handleResetBrain}
         onSelectAgentForConfig={(agentId) => setEditingBotId(agentId)}
         externalComparePair={comparePair}
@@ -2139,11 +1612,10 @@ export const AiArenaView: React.FC = () => {
         {filteredAgents.map((agent) => {
           const isInCombo = activeComboSet.has(agent.agentId);
           const isLive = agent.mode === 'LIVE';
-          const isShadowMode = agent.mode === 'SHADOW';
+          const isShadowMode = false; // SHADOW removed: single LIVE mode
           const isQuarantined = agent.mode === 'QUARANTINE';
           const isBotEnabled = agent.isEnabled !== false;
           const isEditing = editingBotId === agent.agentId;
-          const isTrainingThis = trainingBotId === agent.agentId || trainingBotId === 'ALL';
           const botOpenPositions = activePositions.filter((p) => p.botId === agent.agentId);
 
           const brain = agent.brain || {
@@ -2728,17 +2200,6 @@ export const AiArenaView: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={isTrainingThis}
-                    onClick={() => handleTrainEpoch(agent.agentId, agent.name)}
-                    className="flex-1 min-w-[140px] py-2 px-2.5 bg-cyan-950/80 hover:bg-cyan-900 text-cyan-300 text-xs font-mono font-semibold rounded-lg transition flex items-center justify-center gap-1.5 border border-cyan-500/40"
-                    title="Запустить калибровку на исторических свечах (5m)"
-                  >
-                    <Sparkles className={`w-3.5 h-3.5 shrink-0 ${isTrainingThis ? 'animate-spin' : 'text-cyan-400'}`} />
-                    <span>{isTrainingThis ? 'Калибровка...' : 'Калибровать'}</span>
-                  </button>
-
-                  <button
-                    type="button"
                     onClick={() => setEditingBotId(isEditing ? null : agent.agentId)}
                     className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono font-semibold rounded-lg transition flex items-center justify-center gap-1 border border-slate-700"
                     title="Настроить риск, порог входа, ATR стоп и торговые пары"
@@ -2773,14 +2234,6 @@ export const AiArenaView: React.FC = () => {
                     <span className="text-[11px] font-mono text-cyan-300 font-semibold">
                       Изолированная обкатка (SHADOW)
                     </span>
-                    <button
-                      type="button"
-                      disabled={savingBotId === agent.agentId}
-                      onClick={() => handleToggleAgentMode(agent)}
-                      className="px-2.5 py-1 rounded-lg bg-cyan-950 hover:bg-emerald-900/70 border border-cyan-500/40 hover:border-emerald-500/50 text-cyan-200 hover:text-emerald-200 text-[11px] font-mono font-bold transition whitespace-nowrap"
-                    >
-                      Перевести в LIVE
-                    </button>
                   </div>
                 ) : (
                   <div className="flex items-center justify-between gap-2 pt-1 text-xs font-mono">
@@ -2788,14 +2241,6 @@ export const AiArenaView: React.FC = () => {
                       <ShieldCheck className="w-4 h-4 shrink-0" />
                       <span>Допущен (LIVE)</span>
                     </div>
-                    <button
-                      type="button"
-                      disabled={savingBotId === agent.agentId}
-                      onClick={() => handleToggleAgentMode(agent)}
-                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-cyan-950 border border-slate-700 hover:border-cyan-500/40 text-slate-400 hover:text-cyan-300 text-[10px] transition whitespace-nowrap"
-                    >
-                      В обкатку
-                    </button>
                   </div>
                 )}
               </div>
@@ -2804,164 +2249,6 @@ export const AiArenaView: React.FC = () => {
         })}
       </div>
 
-      {/* Stage 5: Isolated Shadow Learning & Candidate Promotion Gate */}
-      <div
-        data-testid="shadow-learning-panel"
-        className="bg-slate-900/90 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4"
-      >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-bold text-white">
-                Shadow Learning · Тестирование кандидатов стратегий (OKX 0.05% + OOS)
-              </h3>
-              <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-cyan-950/70 text-cyan-300 border border-cyan-500/40 whitespace-nowrap shrink-0">
-                autoAppliedToProduction: FALSE
-              </span>
-            </div>
-            <p className="text-xs text-slate-400 mt-1">
-              Кандидаты проверяются параллельно на реальных закрытиях сделок с комиссиями OKX без авто-мутации боевых параметров.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <select
-              value={newShadowBaseId}
-              onChange={(e) => setNewShadowBaseId(e.target.value)}
-              className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-500"
-            >
-              {(agents.length > 0 ? agents : [{ agentId: 'agent-onnx-ppo-v2', name: 'Delta-L2' }]).map((a) => (
-                <option key={a.agentId} value={a.agentId}>
-                  {a.name.split('·')[0].trim()}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              value={newShadowLabel}
-              onChange={(e) => setNewShadowLabel(e.target.value)}
-              placeholder="Версия кандидата"
-              className="w-36 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
-            />
-            <button
-              type="button"
-              disabled={creatingShadowCand}
-              onClick={handleCreateShadowCandidate}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-mono text-slate-200 font-semibold transition whitespace-nowrap shrink-0"
-            >
-              {creatingShadowCand ? 'Создание...' : '+ Кандидат'}
-            </button>
-            <button
-              type="button"
-              disabled={evaluatingShadow}
-              onClick={handleRunShadowEvaluation}
-              className="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-mono font-bold transition whitespace-nowrap shrink-0"
-            >
-              {evaluatingShadow ? 'Оценка...' : 'Оценить кандидатов'}
-            </button>
-          </div>
-        </div>
-
-        {/* Shadow Alpha Lab Live Telemetry Strip */}
-        <div className="grid grid-cols-3 gap-2.5 bg-slate-950/90 border border-slate-800 rounded-lg p-3 font-mono text-xs tabular-nums">
-          <div>
-            <span className="text-[10px] text-slate-400 uppercase block">Открытых SHADOW-поз.</span>
-            <span className="font-bold text-cyan-300 mt-0.5 block">
-              {shadowLabSummary.openShadowPositionsCount} / 4
-            </span>
-          </div>
-          <div>
-            <span className="text-[10px] text-slate-400 uppercase block">Закрыто SHADOW-сделок</span>
-            <span className="font-bold text-white mt-0.5 block">
-              {shadowLabSummary.shadowTradesCount} шт.
-            </span>
-          </div>
-          <div>
-            <span className="text-[10px] text-slate-400 uppercase block">SHADOW Net PnL</span>
-            <span
-              className={`font-bold mt-0.5 block ${
-                shadowLabSummary.shadowNetPnlUsdt >= 0 ? 'text-emerald-400' : 'text-rose-400'
-              }`}
-            >
-              {shadowLabSummary.shadowNetPnlUsdt >= 0 ? '+' : ''}${shadowLabSummary.shadowNetPnlUsdt.toFixed(3)}
-            </span>
-          </div>
-        </div>
-
-        {shadowOpenPositions.length > 0 && (
-          <div className="flex flex-wrap gap-2 font-mono text-[11px]">
-            {shadowOpenPositions.map((sp: any) => (
-              <span
-                key={sp.id}
-                className="px-2.5 py-1 rounded bg-cyan-950/50 border border-cyan-500/30 text-cyan-200"
-              >
-                {sp.botName?.split('·')[0]?.trim() || sp.botId}: {sp.side} {sp.symbol} @ ${Number(sp.entryPrice).toFixed(2)}
-              </span>
-            ))}
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 font-mono text-xs tabular-nums">
-          {shadowCandidates.map((cand) => {
-            const report = shadowEvaluations.find((e) => e.candidateId === cand.id);
-            const candTradesCount = shadowTrades.filter((t) => t.candidateId === cand.id).length;
-            const rec = report?.recommendation || 'EXTEND_TEST';
-            return (
-              <div
-                key={cand.id}
-                className="bg-slate-950/90 border border-slate-800 rounded-lg p-3.5 space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-bold text-white truncate">{cand.baseStrategyName}</div>
-                    <div className="text-[11px] text-cyan-300">
-                      {cand.versionLabel} · DCA: OFF · Lev {cand.params?.leverage ?? 4}x
-                    </div>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold border whitespace-nowrap shrink-0 ${
-                      rec === 'KEEP'
-                        ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40'
-                        : rec === 'REJECT'
-                        ? 'bg-rose-950/70 text-rose-300 border-rose-500/40'
-                        : 'bg-amber-950/60 text-amber-300 border-amber-500/40'
-                    }`}
-                  >
-                    {rec}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-4 gap-2 bg-slate-900/70 border border-slate-800/80 rounded px-2.5 py-2 text-[11px]">
-                  <div>
-                    <span className="text-slate-500 block text-[10px]">Сделок</span>
-                    <span className="text-white font-bold">{report?.tradesCount ?? candTradesCount}/30</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[10px]">Net PnL</span>
-                    <span className={`font-bold ${(report?.netPnlUsdt ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      ${Number(report?.netPnlUsdt ?? 0).toFixed(2)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[10px]">Profit Factor</span>
-                    <span className="text-white font-bold">{Number(report?.profitFactor ?? 0).toFixed(2)}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 block text-[10px]">Max DD</span>
-                    <span className="text-amber-300 font-bold">{Number(report?.maxDrawdownPct ?? 0).toFixed(2)}%</span>
-                  </div>
-                </div>
-
-                {report?.blockingReasons && report.blockingReasons.length > 0 && (
-                  <div className="text-[10px] text-slate-400 truncate">
-                    Критерии допуска: {report.blockingReasons.slice(0, 2).join(' · ')}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
 
       {/* Bottom Studio: Decision Journal & Raw Bot Logs */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">

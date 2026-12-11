@@ -1,4 +1,4 @@
-export type ExecutionMode = 'SHADOW' | 'LIVE';
+export type ExecutionMode = 'LIVE'; // single mode: SHADOW removed
 
 export type ExchangeId = 'BYBIT' | 'OKX';
 
@@ -133,7 +133,7 @@ export interface SystemHealth {
 
 export const DEFAULT_SYSTEM_HEALTH: SystemHealth = {
   status: 'ONLINE',
-  mode: 'SHADOW',
+  mode: 'LIVE',
   activeExchange: 'OKX',
   okxDemoTrading: true,
   okxKeysConfigured: false,

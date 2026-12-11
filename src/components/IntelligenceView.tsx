@@ -431,7 +431,7 @@ export const IntelligenceView: React.FC = () => {
   const activeSourcesCount = channels.filter((c) => c.isEnabled !== false && c.status !== 'BANNED').length;
 
   return (
-    <div className="p-3 sm:p-4 space-y-6 max-w-[1600px] mx-auto overflow-x-hidden">
+    <div className="px-3 sm:px-5 py-5 space-y-5 w-full max-w-[1600px] mx-auto overflow-x-hidden">
       {/* Header Banner */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start sm:items-center gap-3 min-w-0">

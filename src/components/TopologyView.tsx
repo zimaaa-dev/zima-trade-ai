@@ -13,7 +13,7 @@ interface TopologyViewProps {
 
 export const TopologyView: React.FC<TopologyViewProps> = ({ health }) => {
   return (
-    <div className="p-4 space-y-6 max-w-[1600px] mx-auto">
+    <div className="px-3 sm:px-5 py-5 space-y-5 w-full max-w-[1600px] mx-auto">
       {/* Overview Banner */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">

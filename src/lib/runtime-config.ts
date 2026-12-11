@@ -34,7 +34,7 @@ export function buildRuntimeSafetyConfig(params: {
   okxDemoTrading?: boolean;
 }): RuntimeSafetyConfig {
   const activeExchange: ExchangeId = params.activeExchange === 'BYBIT' ? 'BYBIT' : 'OKX';
-  const mode: ExecutionMode = params.mode === 'LIVE' ? 'LIVE' : 'SHADOW';
+  const mode: ExecutionMode = 'LIVE'; // single mode: SHADOW removed (params.mode kept for call-site compat)
   const isRealLive = mode === 'LIVE' && params.okxDemoTrading === false;
 
   return {

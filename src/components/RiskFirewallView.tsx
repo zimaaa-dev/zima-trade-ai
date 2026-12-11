@@ -70,7 +70,7 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
   const exchangeOrdersCount = health?.exchangeOrdersCount ?? 0;
 
   return (
-    <div className="p-3 sm:p-4 space-y-6 max-w-[1600px] mx-auto overflow-x-hidden">
+    <div className="px-3 sm:px-5 py-5 space-y-5 w-full max-w-[1600px] mx-auto overflow-x-hidden">
       {/* Firewall Master Status Banner */}
       <div
         className={`p-4 sm:p-5 rounded-2xl border ${

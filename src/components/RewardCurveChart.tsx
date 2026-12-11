@@ -34,8 +34,6 @@ export type MarketConditionFilter = 'ALL' | 'HIGH_VOL_TREND' | 'LOW_VOL_OBI' | '
 
 interface RewardCurveChartProps {
   agents: AgentItem[];
-  trainingBotId: string | null;
-  onTrainEpoch: (agentId: string, botName: string) => Promise<void>;
   onResetBrain: (agentId: string, botName: string) => Promise<void>;
   onSelectAgentForConfig?: (agentId: string) => void;
   externalComparePair?: [string, string] | null;
@@ -54,9 +52,9 @@ interface StrategyVisualConfig {
 
 const STRATEGY_THEMES: Record<string, StrategyVisualConfig> = {
   'agent-onnx-ppo-v2': {
-    stroke: '#06b6d4', // cyan-500
-    fill: '#0891b2',
-    dot: '#22d3ee',
+    stroke: '#D99E2B', // cyan-500
+    fill: '#B98324',
+    dot: '#E8B34B',
     gradId: 'rlGradOnnx',
     text: 'text-cyan-400',
     bg: 'bg-cyan-950/60',
@@ -86,9 +84,9 @@ const STRATEGY_THEMES: Record<string, StrategyVisualConfig> = {
 };
 
 const DEFAULT_THEME: StrategyVisualConfig = {
-  stroke: '#a855f7',
-  fill: '#9333ea',
-  dot: '#c084fc',
+  stroke: '#8AA0B4',
+  fill: '#73879A',
+  dot: '#8AA0B4',
   gradId: 'rlGradDefault',
   text: 'text-purple-400',
   bg: 'bg-purple-950/60',
@@ -171,8 +169,6 @@ function adjustStepRewardForRegime(
 
 export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
   agents,
-  trainingBotId,
-  onTrainEpoch,
   onResetBrain,
   onSelectAgentForConfig,
   externalComparePair,
@@ -198,7 +194,6 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
 
   // Reset confirmation state
   const [confirmResetBotId, setConfirmResetBotId] = useState<string | null>(null);
-  const [isTrainingPair, setIsTrainingPair] = useState<boolean>(false);
 
   // Sync external comparison pair if triggered from AiArenaView agent cards
   useEffect(() => {
@@ -261,17 +256,6 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
     const prevA = strategyAId;
     setStrategyAId(strategyBId);
     setStrategyBId(prevA);
-  };
-
-  const handleTrainSelectedPair = async () => {
-    if (!strategyAAgent || !strategyBAgent || isTrainingPair || trainingBotId !== null) return;
-    setIsTrainingPair(true);
-    try {
-      await onTrainEpoch(strategyAAgent.agentId, strategyAAgent.name);
-      await onTrainEpoch(strategyBAgent.agentId, strategyBAgent.name);
-    } finally {
-      setIsTrainingPair(false);
-    }
   };
 
   // Dual-Strategy Head-to-Head Comparison Dataset (aligned by step index 1..N, regime-aware)
@@ -789,54 +773,6 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
             </div>
           )}
 
-          {/* Train Epoch Button */}
-          {selectedStrategyId === 'DUAL' ? (
-            <button
-              type="button"
-              disabled={trainingBotId !== null || isTrainingPair}
-              onClick={handleTrainSelectedPair}
-              className="px-3 py-1.5 bg-cyan-950 hover:bg-cyan-900 text-cyan-300 rounded-lg text-xs font-mono font-semibold transition flex items-center gap-1.5 border border-cyan-500/40 whitespace-nowrap shrink-0"
-              title="Калибровать обе выбранные стратегии (A и B) на свечах Bybit V5 (5m)"
-            >
-              <Sparkles
-                className={`w-3.5 h-3.5 ${
-                  trainingBotId !== null || isTrainingPair ? 'animate-spin text-cyan-300' : 'text-cyan-400'
-                }`}
-              />
-              <span>
-                {trainingBotId !== null || isTrainingPair
-                  ? 'Калибровка A+B...'
-                  : 'Калибровать A vs B (5m)'}
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={trainingBotId !== null}
-              onClick={() =>
-                onTrainEpoch(
-                  selectedStrategyId,
-                  selectedStrategyId === 'ALL'
-                    ? 'Все стратегии'
-                    : currentAgent?.name || 'Стратегия'
-                )
-              }
-              className="px-3 py-1.5 bg-cyan-950 hover:bg-cyan-900 text-cyan-300 rounded-lg text-xs font-mono font-semibold transition flex items-center gap-1.5 border border-cyan-500/40 whitespace-nowrap shrink-0"
-            >
-              <Sparkles
-                className={`w-3.5 h-3.5 ${
-                  trainingBotId !== null ? 'animate-spin text-cyan-300' : 'text-cyan-400'
-                }`}
-              />
-              <span>
-                {trainingBotId === selectedStrategyId || trainingBotId === 'ALL'
-                  ? 'Калибровка Bybit...'
-                  : selectedStrategyId === 'ALL'
-                  ? 'Откалибровать все (5m)'
-                  : `Калибровать ${currentAgent?.name.split(' ')[0] || 'стратегию'}`}
-              </span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -1302,15 +1238,15 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
                   <stop offset="95%" stopColor={themeB.stroke} stopOpacity={0.01} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+              <CartesianGrid strokeDasharray="3 3" stroke="#262622" />
               <XAxis
                 dataKey="displayStep"
-                stroke="#475569"
-                tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}
+                stroke="#3A3A35"
+                tick={{ fill: '#9C9C93', fontSize: 11, fontFamily: 'monospace' }}
               />
               <YAxis
-                stroke="#475569"
-                tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}
+                stroke="#3A3A35"
+                tick={{ fill: '#9C9C93', fontSize: 11, fontFamily: 'monospace' }}
                 tickFormatter={(v) =>
                   dualUnitMode === 'CUMULATIVE_R'
                     ? `${v >= 0 ? '+' : ''}${v}R`
@@ -1320,11 +1256,11 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
               <Tooltip content={<DualCompareTooltip />} />
               <ReferenceLine
                 y={0}
-                stroke="#475569"
+                stroke="#3A3A35"
                 strokeDasharray="4 4"
                 label={{
                   value: dualUnitMode === 'CUMULATIVE_R' ? '0.00 R' : '0.00% (Брейкивен)',
-                  fill: '#64748b',
+                  fill: '#76766E',
                   fontSize: 10,
                   position: 'insideBottomLeft',
                 }}
@@ -1338,7 +1274,7 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
                 <Bar
                   dataKey="spreadAB"
                   name="Дельта преимущества (A − B)"
-                  fill="#6366f1"
+                  fill="#9C9C93"
                   opacity={0.45}
                   radius={[3, 3, 0, 0]}
                 />
@@ -1350,7 +1286,7 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
                 stroke={themeA.stroke}
                 strokeWidth={2.5}
                 fill="url(#dualGradA)"
-                dot={{ r: 3.5, fill: themeA.dot, strokeWidth: 1.5, stroke: '#020617' }}
+                dot={{ r: 3.5, fill: themeA.dot, strokeWidth: 1.5, stroke: '#0A0A09' }}
                 activeDot={{ r: 6, fill: themeA.dot, stroke: '#ffffff', strokeWidth: 2 }}
               />
               <Area
@@ -1360,7 +1296,7 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
                 stroke={themeB.stroke}
                 strokeWidth={2.5}
                 fill="url(#dualGradB)"
-                dot={{ r: 3.5, fill: themeB.dot, strokeWidth: 1.5, stroke: '#020617' }}
+                dot={{ r: 3.5, fill: themeB.dot, strokeWidth: 1.5, stroke: '#0A0A09' }}
                 activeDot={{ r: 6, fill: themeB.dot, stroke: '#ffffff', strokeWidth: 2 }}
               />
             </ComposedChart>
@@ -1370,25 +1306,25 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
               data={comparisonData}
               margin={{ top: 10, right: 25, left: 0, bottom: 5 }}
             >
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+              <CartesianGrid strokeDasharray="3 3" stroke="#262622" />
               <XAxis
                 dataKey="displayStep"
-                stroke="#475569"
-                tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}
+                stroke="#3A3A35"
+                tick={{ fill: '#9C9C93', fontSize: 11, fontFamily: 'monospace' }}
               />
               <YAxis
-                stroke="#475569"
-                tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}
+                stroke="#3A3A35"
+                tick={{ fill: '#9C9C93', fontSize: 11, fontFamily: 'monospace' }}
                 tickFormatter={(v) => `${v >= 0 ? '+' : ''}${v}R`}
               />
               <Tooltip content={<ComparisonTooltip />} />
               <ReferenceLine
                 y={0}
-                stroke="#475569"
+                stroke="#3A3A35"
                 strokeDasharray="4 4"
                 label={{
                   value: '0.00 R (Брейкивен)',
-                  fill: '#64748b',
+                  fill: '#76766E',
                   fontSize: 10,
                   position: 'insideBottomLeft',
                 }}
@@ -1416,7 +1352,7 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
                     name={ag.agentId}
                     stroke={theme.stroke}
                     strokeWidth={2.5}
-                    dot={{ r: 3.5, fill: theme.dot, strokeWidth: 1.5, stroke: '#020617' }}
+                    dot={{ r: 3.5, fill: theme.dot, strokeWidth: 1.5, stroke: '#0A0A09' }}
                     activeDot={{ r: 6, fill: theme.dot, stroke: '#ffffff', strokeWidth: 2 }}
                   />
                 );
@@ -1428,23 +1364,23 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
               data={singleAgentData}
               margin={{ top: 10, right: 25, left: 0, bottom: 5 }}
             >
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+              <CartesianGrid strokeDasharray="3 3" stroke="#262622" />
               <XAxis
                 dataKey="displayStep"
-                stroke="#475569"
-                tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}
+                stroke="#3A3A35"
+                tick={{ fill: '#9C9C93', fontSize: 11, fontFamily: 'monospace' }}
               />
               <YAxis
-                stroke="#475569"
-                tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}
+                stroke="#3A3A35"
+                tick={{ fill: '#9C9C93', fontSize: 11, fontFamily: 'monospace' }}
                 tickFormatter={(v) => `${v >= 0 ? '+' : ''}${v}R`}
               />
               <Tooltip content={<SingleTooltip />} />
-              <ReferenceLine y={0} stroke="#475569" strokeDasharray="4 4" />
+              <ReferenceLine y={0} stroke="#3A3A35" strokeDasharray="4 4" />
               <Bar
                 dataKey="reward"
                 name="Награда за шаг (ΔR)"
-                fill="#22d3ee"
+                fill="#E8B34B"
                 radius={[4, 4, 0, 0]}
               />
             </BarChart>
@@ -1459,45 +1395,45 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
                   <stop
                     offset="5%"
                     stopColor={
-                      STRATEGY_THEMES[currentAgent?.agentId || '']?.stroke || '#06b6d4'
+                      STRATEGY_THEMES[currentAgent?.agentId || '']?.stroke || '#D99E2B'
                     }
                     stopOpacity={0.35}
                   />
                   <stop
                     offset="95%"
                     stopColor={
-                      STRATEGY_THEMES[currentAgent?.agentId || '']?.stroke || '#06b6d4'
+                      STRATEGY_THEMES[currentAgent?.agentId || '']?.stroke || '#D99E2B'
                     }
                     stopOpacity={0.02}
                   />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+              <CartesianGrid strokeDasharray="3 3" stroke="#262622" />
               <XAxis
                 dataKey="displayStep"
-                stroke="#475569"
-                tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}
+                stroke="#3A3A35"
+                tick={{ fill: '#9C9C93', fontSize: 11, fontFamily: 'monospace' }}
               />
               <YAxis
                 yAxisId="left"
-                stroke="#475569"
-                tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}
+                stroke="#3A3A35"
+                tick={{ fill: '#9C9C93', fontSize: 11, fontFamily: 'monospace' }}
                 tickFormatter={(v) => `${v >= 0 ? '+' : ''}${v}R`}
               />
               <YAxis
                 yAxisId="right"
                 orientation="right"
-                stroke="#475569"
-                tick={{ fill: '#64748b', fontSize: 10, fontFamily: 'monospace' }}
+                stroke="#3A3A35"
+                tick={{ fill: '#76766E', fontSize: 10, fontFamily: 'monospace' }}
                 tickFormatter={(v) => `Δ${v >= 0 ? '+' : ''}${v}R`}
               />
               <Tooltip content={<SingleTooltip />} />
-              <ReferenceLine yAxisId="left" y={0} stroke="#475569" strokeDasharray="4 4" />
+              <ReferenceLine yAxisId="left" y={0} stroke="#3A3A35" strokeDasharray="4 4" />
               <Bar
                 yAxisId="right"
                 dataKey="reward"
                 name="Шаг (ΔR)"
-                fill="#38bdf8"
+                fill="#E8B34B"
                 opacity={0.65}
                 radius={[3, 3, 0, 0]}
               />
@@ -1507,15 +1443,15 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
                 dataKey="cumulativeReward"
                 name="Накопленная (ΣR)"
                 stroke={
-                  STRATEGY_THEMES[currentAgent?.agentId || '']?.stroke || '#06b6d4'
+                  STRATEGY_THEMES[currentAgent?.agentId || '']?.stroke || '#D99E2B'
                 }
                 strokeWidth={2.5}
                 fill="url(#singleComposedGrad)"
                 dot={{
                   r: 3.5,
-                  fill: STRATEGY_THEMES[currentAgent?.agentId || '']?.dot || '#22d3ee',
+                  fill: STRATEGY_THEMES[currentAgent?.agentId || '']?.dot || '#E8B34B',
                   strokeWidth: 1.5,
-                  stroke: '#020617',
+                  stroke: '#0A0A09',
                 }}
                 activeDot={{ r: 6, stroke: '#ffffff', strokeWidth: 2 }}
               />
@@ -1531,38 +1467,38 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
                   <stop
                     offset="5%"
                     stopColor={
-                      STRATEGY_THEMES[currentAgent?.agentId || '']?.stroke || '#06b6d4'
+                      STRATEGY_THEMES[currentAgent?.agentId || '']?.stroke || '#D99E2B'
                     }
                     stopOpacity={0.4}
                   />
                   <stop
                     offset="95%"
                     stopColor={
-                      STRATEGY_THEMES[currentAgent?.agentId || '']?.stroke || '#06b6d4'
+                      STRATEGY_THEMES[currentAgent?.agentId || '']?.stroke || '#D99E2B'
                     }
                     stopOpacity={0.02}
                   />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+              <CartesianGrid strokeDasharray="3 3" stroke="#262622" />
               <XAxis
                 dataKey="displayStep"
-                stroke="#475569"
-                tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}
+                stroke="#3A3A35"
+                tick={{ fill: '#9C9C93', fontSize: 11, fontFamily: 'monospace' }}
               />
               <YAxis
-                stroke="#475569"
-                tick={{ fill: '#94a3b8', fontSize: 11, fontFamily: 'monospace' }}
+                stroke="#3A3A35"
+                tick={{ fill: '#9C9C93', fontSize: 11, fontFamily: 'monospace' }}
                 tickFormatter={(v) => `${v >= 0 ? '+' : ''}${v}R`}
               />
               <Tooltip content={<SingleTooltip />} />
               <ReferenceLine
                 y={0}
-                stroke="#475569"
+                stroke="#3A3A35"
                 strokeDasharray="4 4"
                 label={{
                   value: '0.00 R (Брейкивен)',
-                  fill: '#64748b',
+                  fill: '#76766E',
                   fontSize: 10,
                   position: 'insideBottomLeft',
                 }}
@@ -1572,15 +1508,15 @@ export const RewardCurveChart: React.FC<RewardCurveChartProps> = ({
                 dataKey="cumulativeReward"
                 name="Накопленная награда (ΣR)"
                 stroke={
-                  STRATEGY_THEMES[currentAgent?.agentId || '']?.stroke || '#06b6d4'
+                  STRATEGY_THEMES[currentAgent?.agentId || '']?.stroke || '#D99E2B'
                 }
                 strokeWidth={2.5}
                 fill="url(#singleAreaGrad)"
                 dot={{
                   r: 3.5,
-                  fill: STRATEGY_THEMES[currentAgent?.agentId || '']?.dot || '#22d3ee',
+                  fill: STRATEGY_THEMES[currentAgent?.agentId || '']?.dot || '#E8B34B',
                   strokeWidth: 1.5,
-                  stroke: '#020617',
+                  stroke: '#0A0A09',
                 }}
                 activeDot={{ r: 6, stroke: '#ffffff', strokeWidth: 2 }}
               />

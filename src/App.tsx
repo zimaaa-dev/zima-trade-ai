@@ -228,7 +228,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen w-full max-w-[100vw] overflow-x-hidden bg-[#070A12] text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-slate-950">
+    <div className="min-h-screen w-full max-w-[100vw] overflow-x-hidden bg-[#0A0A09] text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-slate-950">
       <Header
         health={health}
         onModeChange={handleModeChange}
@@ -272,7 +272,7 @@ export default function App() {
         )}
         {activeTab === 'terminal' && (
           <L2Terminal
-            mode={health?.mode ?? 'SHADOW'}
+            mode={health?.mode ?? 'LIVE'}
             isKillSwitchActive={health?.isKillSwitchActive ?? false}
             activeExchange={health?.activeExchange ?? 'OKX'}
             okxDemoTrading={health?.okxDemoTrading !== false}
@@ -289,7 +289,7 @@ export default function App() {
         >
           {activeTab === 'wallet' && (
             <WalletPortfolioView
-              mode={health?.mode ?? 'SHADOW'}
+              mode={health?.mode ?? 'LIVE'}
               activeExchange={health?.activeExchange ?? 'OKX'}
               okxDemoTrading={health?.okxDemoTrading !== false}
               onRefreshHealth={fetchHealth}
@@ -340,7 +340,7 @@ export default function App() {
       />
 
       {/* Minimalist Footer */}
-      <footer className="border-t border-white/[0.06] bg-[#070A12] px-4 py-3 text-slate-500 text-xs">
+      <footer className="border-t border-white/[0.06] bg-[#0A0A09] px-4 py-3 text-slate-500 text-xs">
         <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="text-slate-400 font-medium">ZimaTrade</span>
@@ -355,7 +355,7 @@ export default function App() {
                 ? health?.activeExchange === 'OKX' && health?.okxDemoTrading !== false
                   ? 'Режим: LIVE · OKX DEMO'
                   : `Режим: LIVE · ${health?.activeExchange ?? 'OKX'}`
-                : `Режим: Учебный SHADOW (симуляция, $${(health?.capitalUsdt ?? 10).toFixed(2)})`}
+                : `Режим LIVE · OKX · вход только по решению нейросети-дирижёра`}
             </span>
             <span aria-hidden="true">·</span>
             <span className={health?.isKillSwitchActive ? 'text-rose-400' : 'text-emerald-400'}>
