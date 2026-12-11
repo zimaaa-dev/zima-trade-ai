@@ -337,6 +337,9 @@ import {
   buildConductorDecisionPrompt,
   parseConductorVerdict,
   verdictAllowsTrade,
+  createConductorVerdictCache,
+  getCachedConductorVerdict,
+  rememberConductorVerdict,
   type ConductorVerdict,
   type ConductorCandidateInput,
   type ConductorMarketContextInput,
@@ -9840,18 +9843,20 @@ async function runBotEngineCycle() {
               contributions: evalResult.contributions,
               reasonSummary: gateReason,
             };
-            systemState.xaiDecisions.unshift(gateRecord);
-            if (systemState.xaiDecisions.length > 80) systemState.xaiDecisions.pop();
-            addBotLog({
-              botId: actingBot.agentId,
-              botName: actingBot.name,
-              action: 'RISK_GUARD',
-              symbol: targetSymbol,
-              side,
-              price: side === 'LONG' ? bestAsk : bestBid,
-              message: gateReason,
-              rttMs: systemState.pings.okx,
-            });
+            if (!verdict?.fromCache) {
+              systemState.xaiDecisions.unshift(gateRecord);
+              if (systemState.xaiDecisions.length > 80) systemState.xaiDecisions.pop();
+              addBotLog({
+                botId: actingBot.agentId,
+                botName: actingBot.name,
+                action: 'RISK_GUARD',
+                symbol: targetSymbol,
+                side,
+                price: side === 'LONG' ? bestAsk : bestBid,
+                message: gateReason,
+                rttMs: systemState.pings.okx,
+              });
+            }
             savePersistedState();
             return;
           }
@@ -10860,12 +10865,18 @@ function buildAiConductorStatusPayload(snapshotOverride?: MarketSnapshotForAi): 
   };
 }
 
+const conductorVerdictCache = createConductorVerdictCache();
+
 async function runConductorEntryVerdict(
   candidate: ConductorCandidateInput,
   market: ConductorMarketContextInput
 ): Promise<ConductorVerdict | null> {
-  const prompt = buildConductorDecisionPrompt({ candidate, market });
   const expected = { symbol: candidate.symbol, side: candidate.side };
+  // Cooldown cache: repeated scans of the same symbol+side reuse the last REJECT
+  // (3 min) or "no verdict" (30 s) instead of burning an LLM call every scan.
+  const cached = getCachedConductorVerdict(conductorVerdictCache, expected.symbol, expected.side);
+  if (cached !== undefined) return cached;
+  const prompt = buildConductorDecisionPrompt({ candidate, market });
   const attempts: Array<() => Promise<{ ok: boolean; text: string; modelUsed?: string; source?: string }>> = [];
   if (ollamaCloud.getPoolStatus().totalKeys > 0) {
     attempts.push(async () => {
@@ -10882,12 +10893,16 @@ async function runConductorEntryVerdict(
       const r = await attempt();
       if (r.ok && r.text) {
         const verdict = parseConductorVerdict(r.text, expected, { modelUsed: r.modelUsed, source: r.source });
-        if (verdict) return verdict;
+        if (verdict) {
+          rememberConductorVerdict(conductorVerdictCache, expected.symbol, expected.side, verdict);
+          return verdict;
+        }
       }
     } catch {
       // next attempt
     }
   }
+  rememberConductorVerdict(conductorVerdictCache, expected.symbol, expected.side, null);
   return null; // fail-safe: no valid verdict -> no trade
 }
 

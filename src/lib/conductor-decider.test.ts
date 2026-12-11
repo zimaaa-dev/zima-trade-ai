@@ -4,7 +4,12 @@ import {
   buildConductorDecisionPrompt,
   parseConductorVerdict,
   verdictAllowsTrade,
+  createConductorVerdictCache,
+  getCachedConductorVerdict,
+  rememberConductorVerdict,
   CONDUCTOR_MIN_CONFIDENCE,
+  CONDUCTOR_REJECT_COOLDOWN_MS,
+  CONDUCTOR_NO_VERDICT_COOLDOWN_MS,
 } from './conductor-decider.ts';
 
 const expected = { symbol: 'BTCUSDT', side: 'LONG' as const };
@@ -88,4 +93,42 @@ test('prompt: contains candidate, market and strongest news', () => {
   assert.match(prompt, /ETF inflows surge/);
   assert.match(prompt, /ТОЛЬКО одним JSON/);
   assert.match(prompt, /APPROVE|REJECT/);
+});
+
+const rejectVerdict = { decision: 'REJECT' as const, symbol: 'ZECUSDT', side: 'SHORT' as const, confidence: 0.3, reasonRu: 'боковик' };
+const approveVerdict = { decision: 'APPROVE' as const, symbol: 'ZECUSDT', side: 'SHORT' as const, confidence: 0.9, reasonRu: 'ок' };
+
+test('cache: REJECT is served from cache within cooldown, flagged fromCache', () => {
+  const cache = createConductorVerdictCache();
+  const t0 = 1_000_000;
+  assert.equal(getCachedConductorVerdict(cache, 'ZECUSDT', 'SHORT', t0), undefined);
+  rememberConductorVerdict(cache, 'ZECUSDT', 'SHORT', rejectVerdict, t0);
+  const hit = getCachedConductorVerdict(cache, 'zecusdt', 'SHORT', t0 + 60_000);
+  assert.equal(hit?.decision, 'REJECT');
+  assert.equal(hit?.fromCache, true);
+  assert.equal(verdictAllowsTrade(hit ?? null, { symbol: 'ZECUSDT', side: 'SHORT' }), false);
+  // other side is a different key
+  assert.equal(getCachedConductorVerdict(cache, 'ZECUSDT', 'LONG', t0 + 60_000), undefined);
+});
+
+test('cache: REJECT expires after cooldown', () => {
+  const cache = createConductorVerdictCache();
+  const t0 = 2_000_000;
+  rememberConductorVerdict(cache, 'ZECUSDT', 'SHORT', rejectVerdict, t0);
+  assert.equal(getCachedConductorVerdict(cache, 'ZECUSDT', 'SHORT', t0 + CONDUCTOR_REJECT_COOLDOWN_MS - 1)?.decision, 'REJECT');
+  assert.equal(getCachedConductorVerdict(cache, 'ZECUSDT', 'SHORT', t0 + CONDUCTOR_REJECT_COOLDOWN_MS), undefined);
+});
+
+test('cache: APPROVE is never cached', () => {
+  const cache = createConductorVerdictCache();
+  rememberConductorVerdict(cache, 'ZECUSDT', 'SHORT', approveVerdict, 3_000_000);
+  assert.equal(getCachedConductorVerdict(cache, 'ZECUSDT', 'SHORT', 3_000_001), undefined);
+});
+
+test('cache: no-verdict is cached briefly as null', () => {
+  const cache = createConductorVerdictCache();
+  const t0 = 4_000_000;
+  rememberConductorVerdict(cache, 'ETHUSDT', 'LONG', null, t0);
+  assert.equal(getCachedConductorVerdict(cache, 'ETHUSDT', 'LONG', t0 + 5_000), null);
+  assert.equal(getCachedConductorVerdict(cache, 'ETHUSDT', 'LONG', t0 + CONDUCTOR_NO_VERDICT_COOLDOWN_MS), undefined);
 });

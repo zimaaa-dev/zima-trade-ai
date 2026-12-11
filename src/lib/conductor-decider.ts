@@ -60,6 +60,7 @@ export interface ConductorVerdict {
   riskNoteRu?: string;
   modelUsed?: string;
   rawSource?: string;
+  fromCache?: boolean; // true when served from the verdict cooldown cache (no LLM call made)
 }
 
 export const CONDUCTOR_MIN_CONFIDENCE = 0.55;
@@ -183,4 +184,62 @@ export function verdictAllowsTrade(
     verdict.side === expected.side &&
     verdict.confidence >= CONDUCTOR_MIN_CONFIDENCE
   );
+}
+
+// Verdict cooldown cache: scans repeat every few seconds, so without it the same
+// symbol+side would burn an LLM call per scan. REJECT is cached for 3 min, a missing
+// verdict (LLM down/garbage) for 30 s. APPROVE is never cached: it must be fresh.
+// Key is symbol|side — the verdict is market-driven, not bot-specific.
+export const CONDUCTOR_REJECT_COOLDOWN_MS = 180_000;
+export const CONDUCTOR_NO_VERDICT_COOLDOWN_MS = 30_000;
+
+export interface ConductorVerdictCacheEntry {
+  verdict: ConductorVerdict | null;
+  expiresAt: number;
+}
+export type ConductorVerdictCache = Map<string, ConductorVerdictCacheEntry>;
+
+export function createConductorVerdictCache(): ConductorVerdictCache {
+  return new Map();
+}
+
+export function conductorVerdictCacheKey(symbol: string, side: 'LONG' | 'SHORT'): string {
+  return `${symbol.toUpperCase()}|${side}`;
+}
+
+// Returns undefined on cache miss/expiry, null for a cached "no verdict", or the
+// cached REJECT verdict (flagged fromCache).
+export function getCachedConductorVerdict(
+  cache: ConductorVerdictCache,
+  symbol: string,
+  side: 'LONG' | 'SHORT',
+  nowMs: number = Date.now()
+): ConductorVerdict | null | undefined {
+  const key = conductorVerdictCacheKey(symbol, side);
+  const entry = cache.get(key);
+  if (!entry) return undefined;
+  if (nowMs >= entry.expiresAt) {
+    cache.delete(key);
+    return undefined;
+  }
+  return entry.verdict ? { ...entry.verdict, fromCache: true } : null;
+}
+
+export function rememberConductorVerdict(
+  cache: ConductorVerdictCache,
+  symbol: string,
+  side: 'LONG' | 'SHORT',
+  verdict: ConductorVerdict | null,
+  nowMs: number = Date.now()
+): void {
+  const ttl = verdict
+    ? verdict.decision === 'REJECT'
+      ? CONDUCTOR_REJECT_COOLDOWN_MS
+      : 0
+    : CONDUCTOR_NO_VERDICT_COOLDOWN_MS;
+  if (ttl <= 0) return;
+  cache.set(conductorVerdictCacheKey(symbol, side), { verdict, expiresAt: nowMs + ttl });
+  if (cache.size > 500) {
+    for (const [k, e] of cache) if (nowMs >= e.expiresAt) cache.delete(k);
+  }
 }
