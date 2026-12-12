@@ -24,10 +24,10 @@ import {
 } from './ai-strategy-conductor.ts';
 import { createDefaultBotBrain } from './bot-learning-math.ts';
 
-test('STRATEGY_CATALOG_14 defines 14 distinct strategies with disciplined risk and realistic TP', () => {
-  assert.equal(STRATEGY_CATALOG_14.length, 14);
+test('STRATEGY_CATALOG_14 defines 3 distinct strategies with disciplined risk and realistic TP', () => {
+  assert.equal(STRATEGY_CATALOG_14.length, 3);
   const ids = new Set(STRATEGY_CATALOG_14.map((s) => s.agentId));
-  assert.equal(ids.size, 14);
+  assert.equal(ids.size, 3);
 
   for (const s of STRATEGY_CATALOG_14) {
     assert.ok(s.riskPerTradePct >= 0.8 && s.riskPerTradePct <= 1.5, `${s.agentId} risk must stay <= 1.5%`);
@@ -170,9 +170,9 @@ test('parseAiConductorResponse validates Ollama JSON, strips fences, filters unk
     directionBias: s.directionBias,
     isEnabled: s.defaultEnabled,
     tradesCount: 2,
-    winRatePct: s.agentId === 'agent-tg-crypto-alpha' ? 50 : 70,
-    profitFactor: s.agentId === 'agent-tg-crypto-alpha' ? 0.6 : 1.8,
-    realizedPnlUsdt: s.agentId === 'agent-tg-crypto-alpha' ? -1.4 : 0.9,
+    winRatePct: s.agentId === 'strat-btc-bounce-hunter' ? 50 : 70,
+    profitFactor: s.agentId === 'strat-btc-bounce-hunter' ? 0.6 : 1.8,
+    realizedPnlUsdt: s.agentId === 'strat-btc-bounce-hunter' ? -1.4 : 0.9,
     riskPerTradePct: s.riskPerTradePct,
     targetTpPct: s.targetTpPct,
     confidenceThreshold: s.confidenceThreshold,
@@ -190,14 +190,12 @@ test('parseAiConductorResponse validates Ollama JSON, strips fences, filters unk
       summary: 'BTC развернулся вверх (+0.41% к VWAP), поэтому переключаемся на отскоковую связку и урезаем риск по шорт-сетке.',
       activeComboIds: [
         'strat-btc-bounce-hunter',
-        'agent-lgbm-nightly',
-        'strat-crowd-contrarian',
         'strat-gold-safe-haven',
         'non-existent-id',
       ],
       mutations: [
         {
-          agentId: 'agent-tg-crypto-alpha',
+          agentId: 'strat-btc-bounce-hunter',
           reason: 'Повышаем порог после стопа на SUI',
           confidenceThresholdDelta: 0.99,
           riskPerTradePct: 0.1,
@@ -217,8 +215,8 @@ test('parseAiConductorResponse validates Ollama JSON, strips fences, filters unk
   assert.equal(parsed.source, 'OLLAMA_AI');
   assert.deepEqual(parsed.activeComboIds, [
     'strat-btc-bounce-hunter',
-    'agent-lgbm-nightly',
-    'strat-crowd-contrarian',
+    'strat-gold-safe-haven',
+    'agent-onnx-ppo-v2',
   ]);
   assert.equal(parsed.mutations.length, 1);
   // Clamped safely inside [ -0.03, 0.03 ], [ 0.65, 1.05 ], and [ 2.2, 3.5 ]
@@ -278,7 +276,7 @@ test('applyDeterministicEvolutionFallback and applyConductorDecisionToAgents upd
   assert.equal(fallback.source, 'QUANT_FALLBACK');
   assert.equal(fallback.activeComboIds.length, 3);
   assert.ok(fallback.activeComboIds.includes('strat-btc-bounce-hunter'));
-  assert.ok(!fallback.activeComboIds.includes('strat-trend-flush-rider'));
+  assert.ok(!fallback.activeComboIds.includes('strat-liq-cascade-hunter'));
 
   const applied = applyConductorDecisionToAgents(agents, fallback);
   assert.ok(applied.updatedCount > 0);
@@ -397,7 +395,7 @@ test('parseAiConductorResponse guarantees at least 3 strategies when LLM returns
     workingCapitalUsdt: 300,
   };
 
-  const perfList: StrategyPerformanceInput[] = STRATEGY_CATALOG_14.map((s) => ({
+  const perfList: StrategyPerformanceInput[] = FULL_STRATEGY_CATALOG.map((s) => ({
     agentId: s.agentId,
     name: s.name,
     strategyFamily: s.strategyFamily,
@@ -417,7 +415,7 @@ test('parseAiConductorResponse guarantees at least 3 strategies when LLM returns
 
   const twoOnlyJson = JSON.stringify({
     summary: 'Выбраны две трендовые стратегии.',
-    activeComboIds: ['strat-bull-breakout-pro', 'strat-alt-rotation-alpha'],
+    activeComboIds: ['strat-oi-cvd-divergence', 'strat-btc-beta-rotation'],
     mutations: [],
   });
 
@@ -428,8 +426,8 @@ test('parseAiConductorResponse guarantees at least 3 strategies when LLM returns
   });
   assert.ok(parsed);
   assert.equal(parsed.activeComboIds.length, 3);
-  assert.equal(parsed.activeComboIds[0], 'strat-bull-breakout-pro');
-  assert.equal(parsed.activeComboIds[1], 'strat-alt-rotation-alpha');
+  assert.equal(parsed.activeComboIds[0], 'strat-oi-cvd-divergence');
+  assert.equal(parsed.activeComboIds[1], 'strat-btc-beta-rotation');
   assert.equal(new Set(parsed.activeComboIds).size, 3);
 });
 
@@ -438,8 +436,8 @@ test('evaluateUnifiedTradePolicy & evaluateCounterTrendDefenseExit enforce Rules
   const blockKnifeLong = evaluateUnifiedTradePolicy({
     symbol: 'SUIUSDT',
     side: 'LONG',
-    strategyId: 'agent-lgbm-nightly',
-    strategyName: 'Momentum',
+    strategyId: 'agent-onnx-ppo-v2',
+    strategyName: 'Delta-L2',
     directionBias: 'BOTH',
     primaryEvent: 'MARKET_FLUSH_SHORT',
     aiAllowedDirectionMode: 'SHORT_PREFERRED',
@@ -455,8 +453,8 @@ test('evaluateUnifiedTradePolicy & evaluateCounterTrendDefenseExit enforce Rules
   const allowFlushShort = evaluateUnifiedTradePolicy({
     symbol: 'SUIUSDT',
     side: 'SHORT',
-    strategyId: 'strat-trend-flush-rider',
-    strategyName: 'Flush-Rider',
+    strategyId: 'strat-liq-cascade-hunter',
+    strategyName: 'Cascade-VPIN',
     directionBias: 'SHORT_ONLY',
     primaryEvent: 'MARKET_FLUSH_SHORT',
     aiAllowedDirectionMode: 'SHORT_PREFERRED',
@@ -566,7 +564,7 @@ test('evaluateUnifiedTradePolicy & evaluateCounterTrendDefenseExit enforce Rules
   assert.equal(deepHoldDefense.blockDca, true);
   assert.equal(deepHoldDefense.shouldExit, false);
 
-  // 5. rankStrategiesForSnapshot puts Flush-Rider ahead of Bounce-Hunter during MARKET_FLUSH_SHORT and injects news into prompt
+  // 5. rankStrategiesForSnapshot puts Cascade-VPIN ahead of Bounce-Hunter during MARKET_FLUSH_SHORT and injects news into prompt
   const flushSnap: MarketSnapshotForAi = {
     regimeLabel: 'Пролив',
     primaryEvent: 'MARKET_FLUSH_SHORT',
@@ -589,7 +587,7 @@ test('evaluateUnifiedTradePolicy & evaluateCounterTrendDefenseExit enforce Rules
       { source: '@WatcherGuru', symbol: 'BTCUSDT', sentiment: 'BEARISH', headline: 'Crypto continues to crash' },
     ],
   };
-  const perfAll: StrategyPerformanceInput[] = STRATEGY_CATALOG_14.map((s) => ({
+  const perfAll: StrategyPerformanceInput[] = FULL_STRATEGY_CATALOG.map((s) => ({
     ...s,
     isEnabled: s.defaultEnabled,
     tradesCount: 0,
@@ -599,7 +597,7 @@ test('evaluateUnifiedTradePolicy & evaluateCounterTrendDefenseExit enforce Rules
   }));
   const rankedFlush = rankStrategiesForSnapshot(flushSnap, perfAll);
   const topIds = rankedFlush.slice(0, 4).map((s) => s.agentId);
-  assert.ok(topIds.includes('strat-trend-flush-rider'));
+  assert.ok(topIds.includes('strat-liq-cascade-hunter'));
   assert.ok(!topIds.includes('strat-btc-bounce-hunter'));
   assert.ok(buildAiConductorPrompt(flushSnap, perfAll).includes('@WatcherGuru'));
 });
@@ -609,8 +607,8 @@ test('no simultaneous LONG+SHORT deadlock in [3.5..5.0] bps zone and blockedSymb
   const midBounceShort = evaluateUnifiedTradePolicy({
     symbol: 'SUIUSDT',
     side: 'SHORT',
-    strategyId: 'strat-trend-flush-rider',
-    strategyName: 'Flush-Rider',
+    strategyId: 'strat-liq-cascade-hunter',
+    strategyName: 'Cascade-VPIN',
     directionBias: 'SHORT_ONLY',
     primaryEvent: 'MARKET_FLUSH_SHORT',
     aiAllowedDirectionMode: 'SHORT_PREFERRED',
@@ -625,8 +623,8 @@ test('no simultaneous LONG+SHORT deadlock in [3.5..5.0] bps zone and blockedSymb
   const realRecoveryShort = evaluateUnifiedTradePolicy({
     symbol: 'SUIUSDT',
     side: 'SHORT',
-    strategyId: 'strat-trend-flush-rider',
-    strategyName: 'Flush-Rider',
+    strategyId: 'strat-liq-cascade-hunter',
+    strategyName: 'Cascade-VPIN',
     directionBias: 'SHORT_ONLY',
     primaryEvent: 'MARKET_FLUSH_SHORT',
     aiAllowedDirectionMode: 'SHORT_PREFERRED',
@@ -660,7 +658,7 @@ test('no simultaneous LONG+SHORT deadlock in [3.5..5.0] bps zone and blockedSymb
     criticalRiskSymbols: ['XAUUSDT'],
     recentNewsSummary: [],
   };
-  const perfAll: StrategyPerformanceInput[] = STRATEGY_CATALOG_14.map((s) => ({
+  const perfAll: StrategyPerformanceInput[] = FULL_STRATEGY_CATALOG.map((s) => ({
     ...s,
     isEnabled: s.defaultEnabled,
     tradesCount: 0,
@@ -674,9 +672,9 @@ test('no simultaneous LONG+SHORT deadlock in [3.5..5.0] bps zone and blockedSymb
     allowedDirectionMode: 'SHORT_PREFERRED',
     blockedSymbols: ['BTCUSDT', 'SOLUSDT', 'XAUUSDT', 'DOGEUSDT', 'SUIUSDT', 'NEARUSDT'],
     activeComboIds: [
-      'strat-trend-flush-rider',
+      'strat-liq-cascade-hunter',
       'agent-onnx-ppo-v2',
-      'agent-lgbm-nightly',
+      'strat-oi-cvd-divergence',
       'strat-short-squeeze-fade',
     ],
     mutations: [],
@@ -817,11 +815,11 @@ test('evaluateConsecutiveLossGuard enforces 2-loss direction pause (45m), 3-loss
   assert.equal(afterShortWinDirReset.allowed, true);
 });
 
-test('NEXT_GEN_ALPHA_STRATEGIES_3 start safely in SHADOW mode and extend FULL_STRATEGY_CATALOG to 17 distinct strategies', () => {
+test('NEXT_GEN_ALPHA_STRATEGIES_3 start safely in SHADOW mode and extend FULL_STRATEGY_CATALOG to 6 distinct strategies', () => {
   assert.equal(NEXT_GEN_ALPHA_STRATEGIES_3.length, 3);
-  assert.equal(FULL_STRATEGY_CATALOG.length, 17);
+  assert.equal(FULL_STRATEGY_CATALOG.length, 6);
   const ids = new Set(FULL_STRATEGY_CATALOG.map((s) => s.agentId));
-  assert.equal(ids.size, 17);
+  assert.equal(ids.size, 6);
 
   for (const s of NEXT_GEN_ALPHA_STRATEGIES_3) {
     assert.equal(s.defaultMode, 'SHADOW');
@@ -883,7 +881,7 @@ test('parseAiConductorResponse blocks LLM mutations without fresh closed trades 
   };
 
   const nowTs = 1_796_000_000_000;
-  const perfList: StrategyPerformanceInput[] = STRATEGY_CATALOG_14.map((s) => ({
+  const perfList: StrategyPerformanceInput[] = FULL_STRATEGY_CATALOG.map((s) => ({
     agentId: s.agentId,
     name: s.name,
     strategyFamily: s.strategyFamily,
@@ -891,7 +889,7 @@ test('parseAiConductorResponse blocks LLM mutations without fresh closed trades 
     directionBias: s.directionBias,
     isEnabled: s.defaultEnabled,
     tradesCount:
-      s.agentId === 'strat-trend-flush-rider'
+      s.agentId === 'strat-liq-cascade-hunter'
         ? 4
         : s.agentId === 'agent-onnx-ppo-v2'
         ? 3
@@ -906,7 +904,7 @@ test('parseAiConductorResponse blocks LLM mutations without fresh closed trades 
     weights: s.weights,
     lastMutatedAt: s.agentId === 'agent-onnx-ppo-v2' ? nowTs - 120_000 : undefined,
     latestTradeClosedAt:
-      s.agentId === 'strat-trend-flush-rider'
+      s.agentId === 'strat-liq-cascade-hunter'
         ? nowTs - 60_000
         : s.agentId === 'agent-onnx-ppo-v2'
         ? nowTs - 600_000 // older than lastMutatedAt -> must block!
@@ -917,14 +915,15 @@ test('parseAiConductorResponse blocks LLM mutations without fresh closed trades 
     summary: 'Шортим пролив.',
     allowedDirectionMode: 'SHORT_PREFERRED',
     activeComboIds: [
-      'strat-bull-breakout-pro', // LONG_ONLY in SHORT_PREFERRED -> must be filtered out!
-      'strat-trend-flush-rider',
+      'strat-btc-bounce-hunter', // LONG_ONLY in SHORT_PREFERRED -> must be filtered out!
+      'strat-liq-cascade-hunter',
       'agent-onnx-ppo-v2',
+      'strat-oi-cvd-divergence',
     ],
     mutations: [
-      { agentId: 'strat-bull-breakout-pro', reason: '0 trades', confidenceThresholdDelta: 0.02 },
+      { agentId: 'strat-btc-bounce-hunter', reason: '0 trades', confidenceThresholdDelta: 0.02 },
       { agentId: 'agent-onnx-ppo-v2', reason: 'stale trade', confidenceThresholdDelta: 0.02 },
-      { agentId: 'strat-trend-flush-rider', reason: 'fresh trade data', confidenceThresholdDelta: -0.01 },
+      { agentId: 'strat-liq-cascade-hunter', reason: 'fresh trade data', confidenceThresholdDelta: -0.01 },
     ],
   });
 
@@ -934,10 +933,10 @@ test('parseAiConductorResponse blocks LLM mutations without fresh closed trades 
     nowTs,
   });
   assert.ok(parsed);
-  assert.ok(!parsed.activeComboIds.includes('strat-bull-breakout-pro'));
-  assert.ok(parsed.activeComboIds.includes('strat-trend-flush-rider'));
+  assert.ok(!parsed.activeComboIds.includes('strat-btc-bounce-hunter'));
+  assert.ok(parsed.activeComboIds.includes('strat-liq-cascade-hunter'));
   assert.ok(parsed.activeComboIds.length >= 3);
   assert.equal(parsed.mutations.length, 1);
-  assert.equal(parsed.mutations[0].agentId, 'strat-trend-flush-rider');
+  assert.equal(parsed.mutations[0].agentId, 'strat-liq-cascade-hunter');
 });
 

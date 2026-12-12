@@ -5,6 +5,7 @@ import {
   buildTakerFlowAdvisory,
   buildOpenInterestAdvisory,
   parseSmartMoneyOverview,
+  parseOrbitSentiment,
   buildOrderFlowAdvisories,
 } from './order-flow-context.ts';
 
@@ -53,17 +54,37 @@ test('oi advisory formatting', () => {
 
 test('smartmoney: matches instrument and formats consensus', () => {
   const data = [
-    { ccy: 'ETH-USDT-SWAP', longTraders: 5, shortTraders: 9, notional: { longNotionalUsdt: '100000', shortNotionalUsdt: '300000' } },
-    { ccy: 'BTC-USDT-SWAP', longTraders: 40, shortTraders: 12, notional: { longNotionalUsdt: '5000000', shortNotionalUsdt: '1000000' } },
+    { ccy: 'ETH', longTraders: 5, shortTraders: 9, notional: { longNotionalUsdt: '100000', shortNotionalUsdt: '300000' } },
+    { ccy: 'BTC', longTraders: 40, shortTraders: 12, notional: { longNotionalUsdt: '5000000', shortNotionalUsdt: '1000000' } },
   ];
-  const s = parseSmartMoneyOverview(data, 'BTC-USDT-SWAP');
+  const s = parseSmartMoneyOverview(data, 'BTC');
   assert.ok(s);
   assert.match(s!, /лонг 40 \/ шорт 12/);
   assert.match(s!, /нетто-нотионал \$4\.0M/);
   assert.match(s!, /перекос в лонг/);
-  assert.equal(parseSmartMoneyOverview(data, 'SOL-USDT-SWAP'), null);
-  assert.equal(parseSmartMoneyOverview(null, 'BTC-USDT-SWAP'), null);
-  assert.equal(parseSmartMoneyOverview([{ ccy: 'BTC-USDT-SWAP' }], 'BTC-USDT-SWAP'), null);
+  assert.equal(parseSmartMoneyOverview(data, 'SOL'), null);
+  assert.equal(parseSmartMoneyOverview(null, 'BTC'), null);
+  assert.equal(parseSmartMoneyOverview([{ ccy: 'BTC' }], 'BTC'), null);
+});
+
+test('orbit sentiment: parses ranking details by ccy, defensive on junk', () => {
+  const data = [
+    {
+      period: '24h',
+      ts: '1797000000000',
+      details: [
+        { ccy: 'ETH', mentionCnt: '500', sentiment: { bullishRatio: '0.40', bearishRatio: '0.38', neutralRatio: '0.22', label: 'neutral' } },
+        { ccy: 'BTC', mentionCnt: '213', sentiment: { bullishRatio: '0.63', label: 'bullish', neutralCnt: '81' } },
+      ],
+    },
+  ];
+  const btc = parseOrbitSentiment(data, 'BTC');
+  assert.ok(btc);
+  assert.match(btc!, /настроение толпы/);
+  assert.match(btc!, /бычьих 63%/);
+  assert.equal(parseOrbitSentiment(data, 'SOL'), null);
+  assert.equal(parseOrbitSentiment(null, 'BTC'), null);
+  assert.equal(parseOrbitSentiment([{ details: [{ ccy: 'BTC' }] }], 'BTC'), null);
 });
 
 test('combined advisories keep flow-first order and skip nulls', () => {

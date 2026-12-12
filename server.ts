@@ -350,6 +350,7 @@ import {
 } from './src/lib/conductor-decider.ts';
 import {
   buildOrderFlowAdvisories,
+  parseOrbitSentiment,
   parseSmartMoneyOverview,
 } from './src/lib/order-flow-context.ts';
 import {
@@ -1078,7 +1079,7 @@ const systemState: AppSystemState = {
   killSwitchTriggeredAt: null,
   lastUnblockedAt: 0,
   capitalUsdt: 10.0,
-  tradingCapitalCapUsdt: process.env.OKX_DEMO_TRADING !== 'false' ? 300.0 : null,
+  tradingCapitalCapUsdt: process.env.OKX_DEMO_TRADING !== 'false' ? 1000.0 : null,
   rolling24hPnlUsdt: 0.0,
   totalRealizedPnlUsdt: 0.0,
   dailyPeakPnlUsdt: 0.0,
@@ -1619,7 +1620,7 @@ function loadPersistedState(): void {
       ) {
         systemState.tradingCapitalCapUsdt = Number(parsed.tradingCapitalCapUsdt.toFixed(2));
       } else {
-        systemState.tradingCapitalCapUsdt = systemState.okxDemoTrading !== false ? 300.0 : null;
+        systemState.tradingCapitalCapUsdt = systemState.okxDemoTrading !== false ? 1000.0 : null;
       }
       // Single LIVE mode: saved SHADOW is migrated; missing keys are handled by entry gates, not a mode demotion.
       systemState.mode = 'LIVE';
@@ -8913,12 +8914,12 @@ async function runBotEngineCycle() {
       nightModeEnabled: systemState.nightModeEnabled !== false,
       baseMaxSpreadBps: 8.0,
     });
-    // Strict concentration discipline: max 2 concurrent positions total (1 on micro-balances <= $30 USDT)
-    // so 3+ correlated crypto positions can never stack into simultaneous drawdown.
-    const baseMaxAllowedOpen = effectiveCap <= 30 ? 1 : 2;
+    // Up to 7 concurrent positions on normal balances (1 on micro-balances <= $30 USDT);
+    // the night session still applies the tighter session cap from getMskSessionRiskProfile.
+    const baseMaxAllowedOpen = effectiveCap <= 30 ? 1 : 7;
     const nightAdjustedCap =
       sessionRisk.maxConcurrentPositionsCap !== null
-        ? Math.min(2, sessionRisk.maxConcurrentPositionsCap)
+        ? Math.min(7, sessionRisk.maxConcurrentPositionsCap)
         : baseMaxAllowedOpen;
     const maxAllowedOpenPositions =
       cycleDdCtrl.maxOpenPositionsCap !== null
@@ -10973,12 +10974,28 @@ const conductorVerdictCache = createConductorVerdictCache();
 // consensus (signed journal endpoint, fail-open without keys). Advisory
 // only — cached 60s per symbol, every slice fails open to empty.
 const orderFlowAdvisoryCache = new Map<string, { at: number; advisories: string[] }>();
+// OKX Orbit crowd-sentiment ranking is account-wide (not per symbol): one signed
+// fetch serves all symbols for 10 minutes. Crowd mood only — labelled as such.
+let orbitSentimentCache: { at: number; data: unknown } | null = null;
+async function fetchOrbitSentimentData(): Promise<unknown> {
+  if (orbitSentimentCache && Date.now() - orbitSentimentCache.at < 600_000) return orbitSentimentCache.data;
+  const res: any = await executeOkxPrivateRequest({
+    method: 'GET',
+    requestPath: '/api/v5/orbit/currency-sentiment-ranking?instType=SWAP',
+    timeoutMs: 5000,
+  }).catch(() => ({ attempted: false, ok: false, retMsg: 'error', rttMs: 0 }));
+  if (res?.ok) {
+    orbitSentimentCache = { at: Date.now(), data: res.data };
+    return res.data;
+  }
+  return null;
+}
 async function fetchOrderFlowAdvisories(symbol: string): Promise<string[]> {
   const cached = orderFlowAdvisoryCache.get(symbol);
   if (cached && Date.now() - cached.at < 60_000) return cached.advisories;
   const instId = `${symbol.replace(/USDT$/, '')}-USDT-SWAP`;
   const uly = `${symbol.replace(/USDT$/, '')}-USDT`;
-  const [liqRes, tradesRes, oiRes, smRes] = await Promise.all([
+  const [liqRes, tradesRes, oiRes, smRes, sentimentData] = await Promise.all([
     fetchOkxPublicJson(
       `/api/v5/public/liquidation-orders?instType=SWAP&uly=${encodeURIComponent(uly)}&state=filled&limit=100`,
       4000
@@ -10992,9 +11009,10 @@ async function fetchOrderFlowAdvisories(symbol: string): Promise<string[]> {
     ).catch(() => ({ ok: false, data: null, rttMs: 0 })),
     executeOkxPrivateRequest({
       method: 'GET',
-      requestPath: `/api/v5/journal/smartmoney/overview?instCcyList=${encodeURIComponent(instId)}`,
+      requestPath: `/api/v5/journal/smartmoney/overview?instCcyList=${encodeURIComponent(symbol.replace(/USDT$/, ''))}`,
       timeoutMs: 5000,
     }).catch(() => ({ attempted: false, ok: false, retMsg: 'error', rttMs: 0 })),
+    fetchOrbitSentimentData(),
   ]);
   const liqRows: any[] = liqRes.ok ? (liqRes.data?.data ?? []).flatMap((g: any) => g?.details ?? []) : [];
   const advisories = buildOrderFlowAdvisories({
@@ -11002,8 +11020,10 @@ async function fetchOrderFlowAdvisories(symbol: string): Promise<string[]> {
     liquidations: liqRows,
     trades: tradesRes.ok ? (tradesRes.data?.data ?? []) : [],
     oiUsd: oiRes.ok ? oiRes.data?.data?.[0]?.oiUsd : undefined,
-    smartMoney: smRes.ok ? parseSmartMoneyOverview((smRes as any).data, instId) : null,
+    smartMoney: smRes.ok ? parseSmartMoneyOverview((smRes as any).data, symbol.replace(/USDT$/, '')) : null,
   });
+  const sentimentLine = sentimentData ? parseOrbitSentiment(sentimentData, symbol.replace(/USDT$/, '')) : null;
+  if (sentimentLine) advisories.push(sentimentLine);
   if (orderFlowAdvisoryCache.size > 64) orderFlowAdvisoryCache.clear();
   orderFlowAdvisoryCache.set(symbol, { at: Date.now(), advisories });
   return advisories;

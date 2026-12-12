@@ -97,7 +97,7 @@ export function buildOpenInterestAdvisory(oiUsd: unknown): string | null {
  * longTraders/shortTraders and notional group). Defensive: unknown shapes
  * yield null rather than garbage.
  */
-export function parseSmartMoneyOverview(data: unknown, instId: string): string | null {
+export function parseSmartMoneyOverview(data: unknown, ccy: string): string | null {
   const items: any[] = Array.isArray(data)
     ? data
     : Array.isArray((data as any)?.rows)
@@ -105,7 +105,7 @@ export function parseSmartMoneyOverview(data: unknown, instId: string): string |
       : [];
   if (items.length === 0) return null;
   const item =
-    items.find((i) => String(i?.ccy ?? '') === instId) ||
+    items.find((i) => String(i?.ccy ?? '') === ccy) ||
     (items.length === 1 ? items[0] : null);
   if (!item) return null;
   const longTraders = Math.trunc(toNum(item.longTraders));
@@ -127,6 +127,44 @@ export function parseSmartMoneyOverview(data: unknown, instId: string): string |
   if (hasCounts) parts.push(`лонг ${longTraders} / шорт ${shortTraders} трейдеров`);
   if (hasNotional) parts.push(`нетто-нотионал ${fmtUsd(net)}${skew}`);
   return parts.join(': ');
+}
+
+/**
+ * Parse OKX Orbit currency-sentiment-ranking payload: data[0].details rows keyed
+ * by ccy with a sentiment sub-object (bullishRatio/bearishRatio/...). This is
+ * CROWD mood (mentions), not smartmoney — the line says so explicitly.
+ * Defensive: unknown shapes yield null.
+ */
+export function parseOrbitSentiment(data: unknown, ccy: string): string | null {
+  const top: any = Array.isArray(data) ? data[0] : data;
+  const rows: any[] = Array.isArray(top?.details) ? top.details : Array.isArray(top?.rows) ? top.rows : Array.isArray(data) ? (data as any[]) : [];
+  const row = rows.find((r) => String(r?.ccy ?? '') === ccy);
+  if (!row) return null;
+  const s = row.sentiment && typeof row.sentiment === 'object' ? row.sentiment : {};
+  const pct = (v: unknown): number => {
+    const n = toNum(v);
+    if (n <= 0) return 0;
+    return Math.round(n <= 1 ? n * 100 : n);
+  };
+  let bull = pct(s.bullishRatio);
+  let bear = pct(s.bearishRatio);
+  let neut = pct(s.neutralRatio);
+  if (bull + bear + neut <= 0) {
+    const bc = toNum(s.bullishCnt ?? row.bullishCnt);
+    const sc = toNum(s.bearishCnt ?? row.bearishCnt);
+    const nc = toNum(s.neutralCnt ?? row.neutralCnt);
+    const tot = bc + sc + nc;
+    if (tot <= 0) return null;
+    bull = Math.round((bc / tot) * 100);
+    bear = Math.round((sc / tot) * 100);
+    neut = Math.round((nc / tot) * 100);
+  } else if (bear <= 0 && neut > 0 && bull + neut < 100) {
+    bear = 100 - bull - neut;
+  }
+  if (bull + bear + neut <= 0) return null;
+  const mentions = Math.trunc(toNum(row.mentionCnt));
+  const mentionsPart = mentions > 0 ? ` (упоминаний: ${mentions})` : '';
+  return `OKX Orbit настроение толпы (24ч): бычьих ${bull}% / медвежьих ${bear}% / нейтральных ${neut}%${mentionsPart}`;
 }
 
 export interface OrderFlowParts {
