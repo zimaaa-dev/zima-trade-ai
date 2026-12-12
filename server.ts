@@ -2275,6 +2275,15 @@ function loadPersistedState(): void {
   }
 }
 
+// Completely eliminates newly listed meme coins, pre-market tokens, and US stock synthetics.
+const INSTITUTIONAL_CRYPTO_WHITELIST = [
+  'BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT',
+  'DOGEUSDT', 'ADAUSDT', 'AVAXUSDT', 'LINKUSDT', 'SUIUSDT',
+  'NEARUSDT', 'LTCUSDT', 'BCHUSDT', 'DOTUSDT', 'UNIUSDT',
+  'AAVEUSDT', 'APTUSDT', 'INJUSDT', 'ARBUSDT', 'OPUSDT',
+  'TONUSDT', 'XAUUSDT',
+];
+const INSTITUTIONAL_WHITELIST_SET = new Set(INSTITUTIONAL_CRYPTO_WHITELIST);
 loadPersistedState();
 
 // ============================================================================
@@ -4118,7 +4127,7 @@ function getRecentMacroHeadlineFromFeed(): { ts: number | null; title: string | 
 async function fetchRealOkxTickers(): Promise<any[]> {
   try {
     if (!okxInstrumentRegistry.lastRefreshOk) {
-      await refreshOkxSwapInstrumentsCache(false).catch(() => {});
+      void refreshOkxSwapInstrumentsCache(false).catch(() => {});
     }
     const goldAllowed = systemState.goldTradingEnabled !== false;
     const { ok, data, rttMs } = await fetchOkxPublicJson('/api/v5/market/tickers?instType=SWAP', 5000);
@@ -8015,15 +8024,6 @@ const HOURLY_UNIVERSE_TTL_MS = 60 * 60 * 1000;
 let hourlyUniverse: { symbols: string[]; expiresAt: number } | null = null;
 
 // Strict Institutional Top-20 Crypto Majors Whitelist (Passivbot / Freqtrade NFI Standard)
-// Completely eliminates newly listed meme coins, pre-market tokens, and US stock synthetics.
-const INSTITUTIONAL_CRYPTO_WHITELIST = [
-  'BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT',
-  'DOGEUSDT', 'ADAUSDT', 'AVAXUSDT', 'LINKUSDT', 'SUIUSDT',
-  'NEARUSDT', 'LTCUSDT', 'BCHUSDT', 'DOTUSDT', 'UNIUSDT',
-  'AAVEUSDT', 'APTUSDT', 'INJUSDT', 'ARBUSDT', 'OPUSDT',
-  'TONUSDT', 'XAUUSDT',
-];
-const INSTITUTIONAL_WHITELIST_SET = new Set(INSTITUTIONAL_CRYPTO_WHITELIST);
 let lastMacroGuardLogTs = 0;
 let lastEmptyCandidatesLogTs = 0;
 let lastDcaGuardLogTs = 0;
@@ -8271,7 +8271,7 @@ async function runBotEngineCycle() {
   try {
     await runWithHardTimeout(async () => {
       if (botCycleWatchdog.activeRunId !== cycleRunId) return;
-      await resolveConductorJournalPaper().catch(() => {});
+      void resolveConductorJournalPaper().catch(() => {});
 
     // 0. Keep live OKX positions & account state synchronized every <= 15s so correlation cap and duplicate guards never drift
     if (
