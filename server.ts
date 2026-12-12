@@ -8930,7 +8930,7 @@ async function runBotEngineCycle() {
       includeOkxExchange: systemState.mode === 'LIVE' && systemState.activeExchange === 'OKX',
     });
 
-    if (mergedPositions.totalLiveCount < maxAllowedOpenPositions) {
+    if (true) { // scan + journal monitoring runs even when slots are full; real entries are blocked at execution below
       if (systemState.mode === 'LIVE' && systemState.activeExchange === 'OKX') {
         if (systemState.runtimePhase !== 'READY') {
           if (Date.now() - lastMacroGuardLogTs > 2 * 60 * 1000) {
@@ -9007,7 +9007,7 @@ async function runBotEngineCycle() {
           systemState.activePositions.filter((p) => p.botId === a.agentId).length < (effectiveCap <= 50 ? 1 : a.maxConcurrentPositions || 2)
       );
 
-      if (activeBots.length > 0 && mergedPositions.totalLiveCount < maxAllowedOpenPositions) {
+      if (activeBots.length > 0) {
         const isTradingSignalFeedItem = (f: any) =>
           !isNewsOnlySource(f) &&
           !f?.isNewsOnly &&
@@ -9949,6 +9949,23 @@ async function runBotEngineCycle() {
             message: `Дирижёр одобрил вход: уверенность ${verdict!.confidence.toFixed(2)} (${verdict!.modelUsed || verdict!.rawSource || 'llm'}), риск ${botRiskPct}% (x${riskMult}). ${verdict!.reasonRu}`,
             rttMs: systemState.pings.okx,
           });
+        }
+
+        // Paper-scan mode: verdict is already journaled above; when all slots are
+        // occupied the conductor keeps monitoring (journal keeps learning) but no real order opens.
+        if (mergedPositions.totalLiveCount >= maxAllowedOpenPositions || systemState.activePositions.length >= maxAllowedOpenPositions) {
+          addBotLog({
+            botId: actingBot.agentId,
+            botName: actingBot.name,
+            action: 'SCAN_PASS',
+            symbol: targetSymbol,
+            side,
+            price: side === 'LONG' ? bestAsk : bestBid,
+            message: `Бумажный мониторинг: дирижёр одобрил, но слоты заняты (${mergedPositions.totalLiveCount}/${maxAllowedOpenPositions}) — реальный вход не открывается.`,
+            rttMs: systemState.pings.okx,
+          });
+          savePersistedState();
+          return;
         }
 
         const topBookPrice = side === 'LONG' ? bestAsk : bestBid;
