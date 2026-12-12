@@ -280,7 +280,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
         return { label: 'Stop-Loss', icon: AlertOctagon, color: 'text-rose-400', bg: 'bg-rose-500/10 border-rose-500/30' };
       case 'CLOSE':
       case 'TRADE_CLOSE':
-        return { label: 'Закрытие', icon: CheckCircle2, color: 'text-slate-300', bg: 'bg-slate-800 border-slate-800]' };
+        return { label: 'Закрытие', icon: CheckCircle2, color: 'text-slate-300', bg: 'bg-slate-800 border-white/[0.08]' };
       case 'AI_TRAIN':
         return { label: 'Калибровка', icon: Cpu, color: 'text-purple-400', bg: 'bg-purple-500/10 border-purple-500/30' };
       case 'KILL_SWITCH':
@@ -363,11 +363,11 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                   </span>
                   <div>
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-black/40 border border-slate-800] text-slate-300">
+                      <span className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-black/40 border border-white/[0.08] text-slate-300">
                         {meta.label}
                       </span>
                       {toast.symbol && (
-                        <span className="text-[11px] font-mono font-bold text-slate-900 bg-slate-800/80 px-1.5 py-0.2 rounded border border-slate-800]">
+                        <span className="text-[11px] font-mono font-bold text-white bg-slate-800/80 px-1.5 py-0.2 rounded border border-white/[0.1]">
                           #{toast.symbol}
                         </span>
                       )}
@@ -381,14 +381,14 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                         </span>
                       )}
                     </div>
-                    <h4 className="text-xs font-semibold text-slate-900 mt-1 leading-snug">{toast.title}</h4>
+                    <h4 className="text-xs font-semibold text-white mt-1 leading-snug">{toast.title}</h4>
                   </div>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => setToasts((prev) => prev.filter((t) => t.toastId !== toast.toastId))}
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-900 hover:bg-black/[0.08] transition shrink-0"
+                  className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/[0.08] transition shrink-0"
                   title="Закрыть"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -398,7 +398,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
               <p className="text-[11px] text-slate-300 mt-1.5 leading-relaxed break-words">{toast.message}</p>
 
               {/* Smart Telegram Escalation Footer */}
-              <div className="mt-2.5 pt-2 border-t border-slate-800] flex items-center justify-between gap-2 text-[10px]">
+              <div className="mt-2.5 pt-2 border-t border-white/[0.08] flex items-center justify-between gap-2 text-[10px]">
                 <div className="flex items-center gap-1.5 text-slate-400">
                   {toast.telegramStatus === 'DIRECT_SENT' ? (
                     <span className="flex items-center gap-1 text-rose-300 font-medium">
@@ -454,18 +454,18 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
           {/* Backdrop Click */}
           <div className="absolute inset-0" onClick={onClose} />
 
-          <div className="relative w-full max-w-md h-full bg-slate-950 border-l border-slate-800] shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-200">
+          <div className="relative w-full max-w-md h-full bg-[#0A0A09] border-l border-white/[0.08] shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-200">
             {/* Header */}
-            <div className="p-4 border-b border-slate-800] flex items-center justify-between gap-3 bg-slate-950/80">
+            <div className="p-4 border-b border-white/[0.08] flex items-center justify-between gap-3 bg-slate-950/80">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center text-cyan-400">
                   <Bell className="w-4 h-4" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-slate-900">Центр уведомлений</h3>
+                    <h3 className="text-sm font-bold text-white">Центр уведомлений</h3>
                     {unreadCount > 0 && (
-                      <span className="text-[10px] font-mono font-bold bg-cyan-500 text-slate-100 px-1.5 py-0.5 rounded-full">
+                      <span className="text-[10px] font-mono font-bold bg-cyan-500 text-slate-950 px-1.5 py-0.5 rounded-full">
                         {unreadCount} новых
                       </span>
                     )}
@@ -482,7 +482,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                   className={`p-1.5 rounded-lg border transition ${
                     isSoundEnabled
                       ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300'
-                      : 'bg-slate-900 border-slate-800] text-slate-500'
+                      : 'bg-slate-900 border-white/[0.08] text-slate-500'
                   }`}
                   title={isSoundEnabled ? 'Звуковые алерты включены' : 'Звук отключен'}
                 >
@@ -492,7 +492,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-900 border border-slate-800] transition"
+                  className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-white/[0.08] transition"
                   title="Закрыть панель"
                 >
                   <X className="w-4 h-4" />
@@ -501,11 +501,11 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
             </div>
 
             {/* Smart Telegram Status Info Bar */}
-            <div className="px-4 py-2.5 bg-gradient-to-r from-blue-950/30 to-cyan-950/20 border-b border-slate-800] flex items-center justify-between gap-2 text-xs">
+            <div className="px-4 py-2.5 bg-gradient-to-r from-blue-950/30 to-cyan-950/20 border-b border-white/[0.06] flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 text-slate-300 text-[11px]">
                 <Send className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                 <span>
-                  Бот: <strong className="text-slate-900">{telegramBotUsername}</strong> ({telegramSubscribersCount} подп.)
+                  Бот: <strong className="text-white">{telegramBotUsername}</strong> ({telegramSubscribersCount} подп.)
                 </span>
               </div>
               <button
@@ -520,20 +520,20 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
             </div>
 
             {testResult && (
-              <div className="px-4 py-1.5 bg-slate-900 text-[11px] font-mono text-cyan-300 border-b border-slate-800] transition">
+              <div className="px-4 py-1.5 bg-slate-900 text-[11px] font-mono text-cyan-300 border-b border-white/[0.08] transition">
                 {testResult}
               </div>
             )}
 
             {/* Filter Tabs */}
-            <div className="px-4 pt-3 pb-2 flex items-center gap-1.5 overflow-x-auto scrollbar-none border-b border-slate-800]">
+            <div className="px-4 pt-3 pb-2 flex items-center gap-1.5 overflow-x-auto scrollbar-none border-b border-white/[0.06]">
               <button
                 type="button"
                 onClick={() => setActiveFilter('ALL')}
                 className={`px-2.5 py-1 rounded-lg text-xs font-medium transition whitespace-nowrap ${
                   activeFilter === 'ALL'
                     ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
-                    : 'text-slate-400 hover:text-slate-900 hover:bg-slate-900'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-900'
                 }`}
               >
                 Все ({notifications.length})
@@ -544,7 +544,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 className={`px-2.5 py-1 rounded-lg text-xs font-medium transition whitespace-nowrap ${
                   activeFilter === 'TRADES'
                     ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
-                    : 'text-slate-400 hover:text-slate-900 hover:bg-slate-900'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-900'
                 }`}
               >
                 Сделки & PnL
@@ -555,7 +555,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 className={`px-2.5 py-1 rounded-lg text-xs font-medium transition whitespace-nowrap ${
                   activeFilter === 'AI'
                     ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
-                    : 'text-slate-400 hover:text-slate-900 hover:bg-slate-900'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-900'
                 }`}
               >
                 Калибровка
@@ -566,7 +566,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 className={`px-2.5 py-1 rounded-lg text-xs font-medium transition whitespace-nowrap ${
                   activeFilter === 'SECURITY'
                     ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40'
-                    : 'text-slate-400 hover:text-slate-900 hover:bg-slate-900'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-900'
                 }`}
               >
                 Безопасность
@@ -574,7 +574,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
             </div>
 
             {/* Bulk Actions Bar */}
-            <div className="px-4 py-2 border-b border-slate-800] flex items-center justify-between text-xs text-slate-400">
+            <div className="px-4 py-2 border-b border-white/[0.06] flex items-center justify-between text-xs text-slate-400">
               <span className="text-[11px]">
                 {unreadCount > 0 ? `${unreadCount} непрочитанных` : 'Все прочитаны'}
               </span>
@@ -609,7 +609,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
             <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
               {filteredNotifications.length === 0 ? (
                 <div className="h-64 flex flex-col items-center justify-center text-center p-6 text-slate-500">
-                  <div className="w-12 h-12 rounded-xl bg-slate-900 border border-slate-800] flex items-center justify-center text-slate-600 mb-3">
+                  <div className="w-12 h-12 rounded-xl bg-slate-900 border border-white/[0.08] flex items-center justify-center text-slate-600 mb-3">
                     <Bell className="w-6 h-6" />
                   </div>
                   <p className="text-sm font-medium text-slate-400">Уведомлений нет</p>
@@ -625,8 +625,8 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                       key={n.id}
                       className={`p-3 rounded-xl border transition-all ${
                         n.readInApp
-                          ? 'bg-slate-950/60 border-slate-800] text-slate-400'
-                          : 'bg-slate-900/90 border-cyan-500/30 text-slate-900 shadow-lg'
+                          ? 'bg-slate-950/60 border-white/[0.06] text-slate-400'
+                          : 'bg-slate-900/90 border-cyan-500/30 text-white shadow-lg'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -638,7 +638,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                             {meta.label}
                           </span>
                           {n.symbol && (
-                            <span className="text-[10px] font-mono font-bold text-slate-900 bg-slate-800 px-1 py-0.2 rounded border border-slate-800]">
+                            <span className="text-[10px] font-mono font-bold text-white bg-slate-800 px-1 py-0.2 rounded border border-white/[0.08]">
                               #{n.symbol}
                             </span>
                           )}
@@ -670,13 +670,13 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                         </div>
                       </div>
 
-                      <h4 className={`text-xs font-semibold mt-1.5 ${n.readInApp ? 'text-slate-300' : 'text-slate-900'}`}>
+                      <h4 className={`text-xs font-semibold mt-1.5 ${n.readInApp ? 'text-slate-300' : 'text-white'}`}>
                         {n.title}
                       </h4>
                       <p className="text-[11px] text-slate-400 mt-1 leading-relaxed break-words">{n.message}</p>
 
                       {/* Telegram delivery status badge */}
-                      <div className="mt-2.5 pt-1.5 border-t border-slate-800] flex items-center justify-between text-[10px]">
+                      <div className="mt-2.5 pt-1.5 border-t border-white/[0.05] flex items-center justify-between text-[10px]">
                         {n.telegramStatus === 'DIRECT_SENT' ? (
                           <span className="text-rose-400 font-mono flex items-center gap-1">
                             <Send className="w-2.5 h-2.5" /> 🚨 Мгновенно в Telegram
@@ -708,7 +708,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
             </div>
 
             {/* Footer with Telegram Link */}
-            <div className="p-3 border-t border-slate-800] bg-slate-950 flex items-center justify-between text-xs">
+            <div className="p-3 border-t border-white/[0.08] bg-slate-950 flex items-center justify-between text-xs">
               <span className="text-slate-400 text-[11px]">Синхронизация с Telegram</span>
               <a
                 href={`https://t.me/${telegramBotUsername.replace('@', '')}`}

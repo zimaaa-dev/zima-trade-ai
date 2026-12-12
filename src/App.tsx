@@ -229,7 +229,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen w-full max-w-[100vw] overflow-x-hidden bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-slate-100">
+    <div className="min-h-screen w-full max-w-[100vw] overflow-x-hidden bg-[#0A0A09] text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-slate-950">
       <Header
         health={health}
         onModeChange={handleModeChange}
@@ -263,7 +263,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setModeSwitchError(null)}
-                  className="px-2 py-1 text-slate-400 hover:text-slate-900 transition"
+                  className="px-2 py-1 text-slate-400 hover:text-white transition"
                 >
                   Закрыть
                 </button>
@@ -348,7 +348,7 @@ export default function App() {
       />
 
       {/* Minimalist Footer */}
-      <footer className="border-t border-slate-800] bg-slate-950 px-4 py-3 text-slate-500 text-xs">
+      <footer className="border-t border-white/[0.06] bg-[#0A0A09] px-4 py-3 text-slate-500 text-xs">
         <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="text-slate-400 font-medium">ZimaTrade</span>

@@ -498,7 +498,7 @@ export const SettingsConfigView: React.FC = () => {
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+                <h2 className="text-base sm:text-lg font-extrabold text-white">
                   Центр уведомлений Telegram: <a href="https://t.me/zimatradeai_bot" target="_blank" rel="noreferrer" className="text-cyan-400 hover:underline">@zimatradeai_bot</a>
                 </h2>
                 <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-emerald-950 text-emerald-400 border border-emerald-500/30">
@@ -543,7 +543,7 @@ export const SettingsConfigView: React.FC = () => {
               type="button"
               onClick={handleSendTgTest}
               disabled={tgTesting}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-slate-900 text-xs font-mono font-bold shadow-lg shadow-cyan-950/50 transition flex items-center gap-1.5"
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-mono font-bold shadow-lg shadow-cyan-950/50 transition flex items-center gap-1.5"
             >
               <Send className="w-3.5 h-3.5" />
               <span>{tgTesting ? 'Отправка...' : 'Отправить тест в ТГ'}</span>
@@ -565,7 +565,7 @@ export const SettingsConfigView: React.FC = () => {
             <button
               type="button"
               onClick={() => setTgBanner(null)}
-              className="text-slate-400 hover:text-slate-900 text-xs shrink-0"
+              className="text-slate-400 hover:text-white text-xs shrink-0"
             >
               Закрыть
             </button>
@@ -577,7 +577,7 @@ export const SettingsConfigView: React.FC = () => {
           {/* Left 5 cols: Connect Chat ID & Bot Commands */}
           <div className="lg:col-span-5 bg-slate-950/90 border border-slate-800 rounded-xl p-4 space-y-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
+              <span className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
                 <Bell className="w-4 h-4 text-cyan-400" />
                 <span>Привязка Telegram Chat ID</span>
               </span>
@@ -592,7 +592,7 @@ export const SettingsConfigView: React.FC = () => {
                 value={tgChatId}
                 onChange={(e) => setTgChatId(e.target.value)}
                 placeholder="Ваш Telegram Chat ID (напр. 482910421)"
-                className="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:border-cyan-500"
+                className="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
               />
               <button
                 type="submit"
@@ -630,7 +630,7 @@ export const SettingsConfigView: React.FC = () => {
           {/* Right 7 cols: 6 Notification Category Toggles */}
           <div className="lg:col-span-7 bg-slate-950/90 border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-900">
+              <span className="text-xs font-bold uppercase tracking-wider text-white">
                 Категории уведомлений
               </span>
               <span className="text-[11px] font-mono text-slate-400">
@@ -653,7 +653,7 @@ export const SettingsConfigView: React.FC = () => {
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 leading-snug">{item.title}</div>
+                      <div className="text-xs font-bold text-white leading-snug">{item.title}</div>
                       <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">{item.desc}</p>
                     </div>
                     <span
@@ -677,7 +677,7 @@ export const SettingsConfigView: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
             <div className="flex items-center gap-2">
               <MessageSquare className="w-4 h-4 text-cyan-400" />
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-900">
+              <span className="text-xs font-bold uppercase tracking-wider text-white">
                 Журнал отправленных уведомлений ({tgStatus?.recentMessages?.length || 0})
               </span>
             </div>
@@ -729,7 +729,7 @@ export const SettingsConfigView: React.FC = () => {
         <div className="flex items-center justify-between mb-4 border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
             <Key className="w-5 h-5 text-cyan-400" />
-            <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wider">
+            <h3 className="font-extrabold text-sm text-white uppercase tracking-wider">
               Статус подключений и шлюзов (OKX V5 Primary · Single Account)
             </h3>
           </div>
@@ -805,7 +805,7 @@ export const SettingsConfigView: React.FC = () => {
               {/* Bybit Public Data Feed */}
               <tr className="hover:bg-slate-800/30">
                 <td className="py-3 px-3">
-                  <div className="font-bold text-slate-900">Bybit v5 Public Gateway</div>
+                  <div className="font-bold text-white">Bybit v5 Public Gateway</div>
                   <span className="text-[10px] text-cyan-400">api.bybit.com</span>
                 </td>
                 <td className="py-3 px-3 text-slate-300 text-[11px]">
@@ -830,7 +830,7 @@ export const SettingsConfigView: React.FC = () => {
               {/* OKX Public Data Feed */}
               <tr className="hover:bg-slate-800/30">
                 <td className="py-3 px-3">
-                  <div className="font-bold text-slate-900">OKX v5 Public Gateway</div>
+                  <div className="font-bold text-white">OKX v5 Public Gateway</div>
                   <span className="text-[10px] text-cyan-400">www.okx.com</span>
                 </td>
                 <td className="py-3 px-3 text-slate-300 text-[11px]">
@@ -855,7 +855,7 @@ export const SettingsConfigView: React.FC = () => {
               {/* Bybit Live Orders */}
               <tr className="hover:bg-slate-800/30">
                 <td className="py-3 px-3">
-                  <div className="font-bold text-slate-900">BYBIT_API_KEY & SECRET</div>
+                  <div className="font-bold text-white">BYBIT_API_KEY & SECRET</div>
                   <span className="text-[10px] text-amber-400">Bybit v5 REST / Private WS</span>
                 </td>
                 <td className="py-3 px-3 text-slate-300 text-[11px]">
@@ -880,7 +880,7 @@ export const SettingsConfigView: React.FC = () => {
               {/* OKX Live Orders */}
               <tr className="hover:bg-slate-800/30">
                 <td className="py-3 px-3">
-                  <div className="font-bold text-slate-900">OKX_API_KEY, SECRET & PASSPHRASE</div>
+                  <div className="font-bold text-white">OKX_API_KEY, SECRET & PASSPHRASE</div>
                   <span className="text-[10px] text-amber-400">
                     OKX v5 REST ({config?.okxDemoTrading !== false ? 'Demo Trading' : 'Live Real'}) · {config?.okxPosMode || 'net_mode'} · Isolated 4x
                   </span>
@@ -919,7 +919,7 @@ export const SettingsConfigView: React.FC = () => {
               {/* GigaChat Sber (Direct RU, 0 proxy) */}
               <tr className="hover:bg-slate-800/30">
                 <td className="py-3 px-3">
-                  <div className="font-bold text-slate-900">GIGACHAT_AUTH_KEY (Сбер · РФ)</div>
+                  <div className="font-bold text-white">GIGACHAT_AUTH_KEY (Сбер · РФ)</div>
                   <span className="text-[10px] text-emerald-400">GigaChat-2 · 1M токенов бесплатно · без прокси</span>
                 </td>
                 <td className="py-3 px-3 text-slate-300 text-[11px]">
@@ -956,7 +956,7 @@ export const SettingsConfigView: React.FC = () => {
               {/* Zhipu AI / Z.AI GLM-4-Flash (Direct RU, free forever) */}
               <tr className="hover:bg-slate-800/30">
                 <td className="py-3 px-3">
-                  <div className="font-bold text-slate-900">ZHIPU_API_KEY (GLM-4-Flash)</div>
+                  <div className="font-bold text-white">ZHIPU_API_KEY (GLM-4-Flash)</div>
                   <span className="text-[10px] text-sky-400">open.bigmodel.cn / z.ai · бесплатно · без прокси</span>
                 </td>
                 <td className="py-3 px-3 text-slate-300 text-[11px]">
@@ -993,7 +993,7 @@ export const SettingsConfigView: React.FC = () => {
               {/* OpenRouter Free Multi-Key Pool */}
               <tr className="hover:bg-slate-800/30">
                 <td className="py-3 px-3">
-                  <div className="font-bold text-slate-900">OPENROUTER_API_KEYS (Free Pool)</div>
+                  <div className="font-bold text-white">OPENROUTER_API_KEYS (Free Pool)</div>
                   <span className="text-[10px] text-emerald-400">openrouter/free · Nemotron / Gemma / Ling · 50/день × ключи</span>
                 </td>
                 <td className="py-3 px-3 text-slate-300 text-[11px]">
@@ -1030,7 +1030,7 @@ export const SettingsConfigView: React.FC = () => {
               {/* Groq Cloud AI */}
               <tr className="hover:bg-slate-800/30">
                 <td className="py-3 px-3">
-                  <div className="font-bold text-slate-900">GROQ_API_KEY (Cloud LLM)</div>
+                  <div className="font-bold text-white">GROQ_API_KEY (Cloud LLM)</div>
                   <span className="text-[10px] text-cyan-400">api.groq.com · Qwen 3.8 27B / GPT-OSS 20B</span>
                 </td>
                 <td className="py-3 px-3 text-slate-300 text-[11px]">
@@ -1067,7 +1067,7 @@ export const SettingsConfigView: React.FC = () => {
               {/* AI Proxy Gateway (Hugging Face Spaces / Custom) */}
               <tr className="hover:bg-slate-800/30">
                 <td className="py-3 px-3">
-                  <div className="font-bold text-slate-900">AI_PROXY_URL (Обход 403)</div>
+                  <div className="font-bold text-white">AI_PROXY_URL (Обход 403)</div>
                   <span className="text-[10px] text-violet-400">Hugging Face Space · проксирует Groq + OpenRouter</span>
                 </td>
                 <td className="py-3 px-3 text-slate-300 text-[11px]">
@@ -1104,7 +1104,7 @@ export const SettingsConfigView: React.FC = () => {
               {/* Telegram Userbot */}
               <tr className="hover:bg-slate-800/30">
                 <td className="py-3 px-3">
-                  <div className="font-bold text-slate-900">TG_API_ID & TG_API_HASH</div>
+                  <div className="font-bold text-white">TG_API_ID & TG_API_HASH</div>
                   <span className="text-[10px] text-blue-400">Telegram Read-Only Stream</span>
                 </td>
                 <td className="py-3 px-3 text-slate-300 text-[11px]">
@@ -1156,7 +1156,7 @@ export const SettingsConfigView: React.FC = () => {
         <div className="flex items-center justify-between mb-4 border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
             <Key className="w-5 h-5 text-emerald-400" />
-            <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wider">
+            <h3 className="font-extrabold text-sm text-white uppercase tracking-wider">
               API ключи бирж (Bybit / OKX) и ИИ-провайдеров (OpenRouter Pool / Groq)
             </h3>
           </div>
@@ -1180,7 +1180,7 @@ export const SettingsConfigView: React.FC = () => {
             </div>
             <button
               onClick={() => setSaveStatus(null)}
-              className="text-slate-400 hover:text-slate-900 text-xs px-2 py-0.5 rounded"
+              className="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded"
             >
               Закрыть
             </button>
@@ -1434,7 +1434,7 @@ export const SettingsConfigView: React.FC = () => {
                 className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
                   config?.okxDemoTrading !== false
                     ? 'bg-amber-500/25 text-amber-300 border border-amber-400/50'
-                    : 'text-slate-400 hover:text-slate-900'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 OKX Demo Trading
@@ -1446,7 +1446,7 @@ export const SettingsConfigView: React.FC = () => {
                 className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
                   config?.okxDemoTrading === false
                     ? 'bg-rose-500/25 text-rose-300 border border-rose-400/50'
-                    : 'text-slate-400 hover:text-slate-900'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 OKX Live (Боевой)
@@ -1458,7 +1458,7 @@ export const SettingsConfigView: React.FC = () => {
             <button
               type="submit"
               disabled={isSaving}
-              className="px-5 py-2 bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-slate-100 font-black rounded-lg transition shadow-md shadow-emerald-600/20 disabled:opacity-50"
+              className="px-5 py-2 bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-slate-950 font-black rounded-lg transition shadow-md shadow-emerald-600/20 disabled:opacity-50"
             >
               {isSaving ? 'Сохранение...' : 'Сохранить ключи'}
             </button>
@@ -1469,7 +1469,7 @@ export const SettingsConfigView: React.FC = () => {
         <div className="mt-5 pt-5 border-t border-slate-800/90 space-y-3 font-mono text-xs">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
-              <h4 className="text-sm font-bold font-sans text-slate-900">
+              <h4 className="text-sm font-bold font-sans text-white">
                 Лимит рабочего капитала для сделок (USDT)
               </h4>
               <p className="text-[11px] font-sans text-slate-400 mt-0.5 leading-relaxed">
@@ -1506,7 +1506,7 @@ export const SettingsConfigView: React.FC = () => {
                     className={`px-3 py-1.5 rounded-lg border text-[11px] font-bold transition disabled:opacity-50 ${
                       isActive
                         ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50'
-                        : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600 hover:text-slate-900'
+                        : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600 hover:text-white'
                     }`}
                   >
                     Лимит ${preset}
@@ -1520,7 +1520,7 @@ export const SettingsConfigView: React.FC = () => {
                 className={`px-3 py-1.5 rounded-lg border text-[11px] font-bold transition disabled:opacity-50 ${
                   config?.tradingCapitalCapUsdt === null || config?.tradingCapitalCapUsdt === undefined
                     ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/50'
-                    : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600 hover:text-slate-900'
+                    : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600 hover:text-white'
                 }`}
               >
                 Весь баланс
@@ -1571,7 +1571,7 @@ export const SettingsConfigView: React.FC = () => {
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Moon className="w-4 h-4 text-indigo-400" />
-                <h4 className="text-sm font-bold font-sans text-slate-900">
+                <h4 className="text-sm font-bold font-sans text-white">
                   Ночной режим защиты (00:00–09:00 МСК и свеча 00:00 UTC)
                 </h4>
               </div>
@@ -1588,7 +1588,7 @@ export const SettingsConfigView: React.FC = () => {
                 className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
                   config?.nightModeEnabled !== false
                     ? 'bg-indigo-500/25 text-indigo-300 border border-indigo-400/50'
-                    : 'text-slate-400 hover:text-slate-900'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 Ночной режим ВКЛ
@@ -1600,7 +1600,7 @@ export const SettingsConfigView: React.FC = () => {
                 className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
                   config?.nightModeEnabled === false
                     ? 'bg-slate-800 text-slate-200 border border-slate-600'
-                    : 'text-slate-400 hover:text-slate-900'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 Отключен (24/7 день)
@@ -1638,7 +1638,7 @@ export const SettingsConfigView: React.FC = () => {
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Clock className="w-4 h-4 text-amber-400" />
-                <h4 className="text-sm font-bold font-sans text-slate-900">
+                <h4 className="text-sm font-bold font-sans text-white">
                   Защита от макро-новостей (ФРС / CPI / NFP США)
                 </h4>
                 {config?.macroGuardEnabled !== false && config?.macroWindowStatus && (
@@ -1673,7 +1673,7 @@ export const SettingsConfigView: React.FC = () => {
                 className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
                   config?.macroGuardEnabled !== false
                     ? 'bg-amber-500/25 text-amber-300 border border-amber-400/50'
-                    : 'text-slate-400 hover:text-slate-900'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 Макро-фильтр ВКЛ
@@ -1685,7 +1685,7 @@ export const SettingsConfigView: React.FC = () => {
                 className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
                   config?.macroGuardEnabled === false
                     ? 'bg-slate-800 text-slate-200 border border-slate-600'
-                    : 'text-slate-400 hover:text-slate-900'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 Отключен
@@ -1700,7 +1700,7 @@ export const SettingsConfigView: React.FC = () => {
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Users className="w-4 h-4 text-cyan-400" />
-                <h4 className="text-sm font-bold font-sans text-slate-900">
+                <h4 className="text-sm font-bold font-sans text-white">
                   Фильтр перекоса толпы OKX (Long/Short Ratio)
                 </h4>
               </div>
@@ -1720,7 +1720,7 @@ export const SettingsConfigView: React.FC = () => {
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
                       (config?.maxCrowdSharePct ?? 78) === pct && config?.crowdGuardEnabled !== false
                         ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/50'
-                        : 'text-slate-400 hover:text-slate-900'
+                        : 'text-slate-400 hover:text-white'
                     }`}
                   >
                     ≥{pct}%
@@ -1735,7 +1735,7 @@ export const SettingsConfigView: React.FC = () => {
                   className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
                     config?.crowdGuardEnabled !== false
                       ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50'
-                      : 'text-slate-400 hover:text-slate-900'
+                      : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   Фильтр ВКЛ
@@ -1747,7 +1747,7 @@ export const SettingsConfigView: React.FC = () => {
                   className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
                     config?.crowdGuardEnabled === false
                       ? 'bg-slate-800 text-slate-200 border border-slate-600'
-                      : 'text-slate-400 hover:text-slate-900'
+                      : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   Выкл
@@ -1770,7 +1770,7 @@ export const SettingsConfigView: React.FC = () => {
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-900">{row.symbol.replace('USDT', '')}</span>
+                      <span className="font-bold text-white">{row.symbol.replace('USDT', '')}</span>
                       <span className="text-[10px] text-slate-400">L/S {row.ratio.toFixed(2)}</span>
                     </div>
                     <div className={`text-[10px] mt-0.5 font-bold ${isCrowded ? 'text-amber-300' : 'text-emerald-400'}`}>
@@ -1792,7 +1792,7 @@ export const SettingsConfigView: React.FC = () => {
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Coins className="w-4 h-4 text-yellow-400" />
-                <h4 className="text-sm font-bold font-sans text-slate-900">
+                <h4 className="text-sm font-bold font-sans text-white">
                   Золото в пуле стратегий (XAUUSDT · OKX XAU-USDT-SWAP)
                 </h4>
               </div>
@@ -1809,7 +1809,7 @@ export const SettingsConfigView: React.FC = () => {
                 className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
                   config?.goldTradingEnabled !== false
                     ? 'bg-yellow-500/20 text-yellow-300 border border-yellow-400/50'
-                    : 'text-slate-400 hover:text-slate-900'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 Золото XAU ВКЛ
@@ -1821,7 +1821,7 @@ export const SettingsConfigView: React.FC = () => {
                 className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
                   config?.goldTradingEnabled === false
                     ? 'bg-slate-800 text-slate-200 border border-slate-600'
-                    : 'text-slate-400 hover:text-slate-900'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 Исключить
@@ -1836,7 +1836,7 @@ export const SettingsConfigView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-emerald-400" />
-            <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wider">
+            <h3 className="font-extrabold text-sm text-white uppercase tracking-wider">
               Памятка безопасности, AML-гигиены и дисциплины
             </h3>
           </div>

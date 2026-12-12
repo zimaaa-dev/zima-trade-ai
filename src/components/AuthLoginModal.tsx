@@ -111,11 +111,11 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen w-full bg-slate-950 text-slate-100 flex items-center justify-center p-4 relative overflow-hidden">
+    <div className="min-h-screen w-full bg-[#0A0A09] text-slate-100 flex items-center justify-center p-4 relative overflow-hidden">
       {/* Subtle Ambient Glow */}
       <div className="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 w-[560px] h-[320px] bg-cyan-500/10 blur-[120px] rounded-full" />
 
-      <div className="w-full max-w-md bg-slate-900/95 border border-slate-800] rounded-2xl p-6 sm:p-7 shadow-2xl relative z-10 space-y-5">
+      <div className="w-full max-w-md bg-slate-900/95 border border-white/[0.09] rounded-2xl p-6 sm:p-7 shadow-2xl relative z-10 space-y-5">
         {/* Brand Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-4">
           <div className="flex items-center gap-3">
@@ -123,7 +123,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
               <Activity className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-base font-bold text-slate-900 tracking-tight">
+              <h1 className="text-base font-bold text-white tracking-tight">
                 {hasCustomPassword ? 'ZimaTrade · Авторизация' : 'ZimaTrade · Первый запуск'}
               </h1>
               <p className="text-xs text-slate-400">
@@ -154,7 +154,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="admin"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 font-mono focus:outline-none focus:border-cyan-400"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-cyan-400"
               />
             </div>
 
@@ -170,13 +170,13 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Введите надежный пароль..."
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-slate-900 font-mono focus:outline-none focus:border-cyan-400"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-cyan-400"
                 />
                 <button
                   type="button"
                   aria-label="Показать или скрыть пароль"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-900"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -195,7 +195,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Повторите пароль..."
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 font-mono focus:outline-none focus:border-cyan-400"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-cyan-400"
                 />
               </div>
 
@@ -210,7 +210,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
                   value={pin}
                   onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
                   placeholder="Необязательно"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 font-mono focus:outline-none focus:border-cyan-400"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-cyan-400"
                 />
               </div>
             </div>
@@ -225,7 +225,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-900 font-bold text-xs uppercase tracking-wider shadow-lg shadow-cyan-500/25 transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+              className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold text-xs uppercase tracking-wider shadow-lg shadow-cyan-500/25 transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
             >
               <ShieldCheck className="w-4 h-4" />
               <span>{loading ? 'Сохранение ключей...' : 'Установить пароль и войти'}</span>
@@ -243,7 +243,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
                 }}
                 className={`py-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
                   authTab === 'PASSWORD'
-                    ? 'bg-gradient-to-r from-cyan-500/30 to-blue-600/30 text-slate-900 font-bold border border-cyan-400/60 shadow-sm'
+                    ? 'bg-gradient-to-r from-cyan-500/30 to-blue-600/30 text-white font-bold border border-cyan-400/60 shadow-sm'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -259,7 +259,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
                 }}
                 className={`py-2 rounded-lg transition flex items-center justify-center gap-1.5 ${
                   authTab === 'PIN'
-                    ? 'bg-gradient-to-r from-cyan-500/30 to-blue-600/30 text-slate-900 font-bold border border-cyan-400/60 shadow-sm'
+                    ? 'bg-gradient-to-r from-cyan-500/30 to-blue-600/30 text-white font-bold border border-cyan-400/60 shadow-sm'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -282,7 +282,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="admin"
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 font-mono focus:outline-none focus:border-cyan-400"
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-cyan-400"
                     />
                   </div>
 
@@ -297,13 +297,13 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Введите пароль..."
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-slate-900 font-mono focus:outline-none focus:border-cyan-400"
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-cyan-400"
                       />
                       <button
                         type="button"
                         aria-label="Показать или скрыть пароль"
                         onClick={() => setShowPassword((prev) => !prev)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-900"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -338,7 +338,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-900 font-bold text-xs uppercase tracking-wider shadow-lg shadow-cyan-500/25 transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold text-xs uppercase tracking-wider shadow-lg shadow-cyan-500/25 transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>{loading ? 'Проверка ключей...' : 'Войти в терминал'}</span>
@@ -446,7 +446,7 @@ export const AuthSettingsModal: React.FC<AuthSettingsModalProps> = ({
               <UserCheck className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
+              <h2 className="text-sm font-bold text-white">
                 Безопасность и Авторизация Терминала
               </h2>
               <p className="text-xs text-slate-400 font-mono">
@@ -458,7 +458,7 @@ export const AuthSettingsModal: React.FC<AuthSettingsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-800 transition"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
           >
             <X className="w-4 h-4" />
           </button>
@@ -467,7 +467,7 @@ export const AuthSettingsModal: React.FC<AuthSettingsModalProps> = ({
         <form onSubmit={handleSaveSecurity} className="space-y-4 text-xs font-mono">
           <div className="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl p-3">
             <div>
-              <div className="text-slate-900 font-semibold">Запрашивать вход при открытии</div>
+              <div className="text-white font-semibold">Запрашивать вход при открытии</div>
               <div className="text-[11px] text-slate-400 font-sans">
                 Защищает терминал паролем и PIN-кодом при доступе с новых устройств
               </div>
@@ -487,7 +487,7 @@ export const AuthSettingsModal: React.FC<AuthSettingsModalProps> = ({
                 type="text"
                 value={newUsername}
                 onChange={(e) => setNewUsername(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:border-cyan-400"
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
               />
             </div>
 
@@ -500,7 +500,7 @@ export const AuthSettingsModal: React.FC<AuthSettingsModalProps> = ({
                 value={newPin}
                 onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
                 placeholder={hasCustomPassword ? 'Без изменений' : 'Задайте 4–8 цифр'}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:border-cyan-400"
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
               />
             </div>
           </div>
@@ -512,7 +512,7 @@ export const AuthSettingsModal: React.FC<AuthSettingsModalProps> = ({
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder={hasCustomPassword ? '••••••••' : 'Минимум 6 символов'}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:border-cyan-400"
+              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
             />
           </div>
 
@@ -554,7 +554,7 @@ export const AuthSettingsModal: React.FC<AuthSettingsModalProps> = ({
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-100 font-bold transition cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold transition cursor-pointer"
               >
                 {saving ? 'Сохранение...' : 'Сохранить изменения'}
               </button>

@@ -123,7 +123,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ okxDemoTrading }) 
   return (
     <div className="max-w-[1200px] mx-auto px-3 sm:px-4 pt-4 space-y-4">
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-        <span className="font-bold text-slate-700">Главная</span>
+        <span className="font-bold text-slate-200">Главная</span>
         <span aria-hidden="true">·</span>
         <span>
           LIVE{okxDemoTrading ? ' · OKX DEMO' : ''} · обновлено {updatedAt ? timeAgo(updatedAt) : '—'}
@@ -217,10 +217,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ okxDemoTrading }) 
                           {p.side || '—'}
                         </span>
                       </td>
-                      <td className="py-2 pr-2 text-right font-mono text-slate-700">
+                      <td className="py-2 pr-2 text-right font-mono text-slate-200">
                         {num(Number(p.avgPx || p.entryPrice)?.toFixed(2))}
                       </td>
-                      <td className="py-2 pr-2 text-right font-mono text-slate-700">
+                      <td className="py-2 pr-2 text-right font-mono text-slate-200">
                         {num(Number(p.markPx || p.currentPrice)?.toFixed(2))}
                       </td>
                       <td className={`py-2 text-right font-mono font-bold ${pnlClass(p.uplUsdt ?? p.unrealizedPnlUsdt)}`}>
@@ -244,12 +244,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ okxDemoTrading }) 
                 return (
                   <li key={`${c.channelId || c.username || 'ch'}-${i}`} className="border-b border-slate-800/60 last:border-0 pb-3 last:pb-0">
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-bold text-slate-700 truncate">
+                      <span className="font-bold text-slate-200 truncate">
                         {c.title || c.username}
                       </span>
                       <span className="text-slate-500 font-mono shrink-0">{timeAgo(c.lastParsedAt)}</span>
                     </div>
-                    <p className="text-[13px] text-slate-600 leading-snug mt-1 line-clamp-3">
+                    <p className="text-[13px] text-slate-300 leading-snug mt-1 line-clamp-3">
                       {String(c.lastSignalText).replace(/\s+/g, ' ').trim()}
                     </p>
                     {reaction && (
@@ -300,7 +300,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ okxDemoTrading }) 
                 {e.outcome && (
                   <span className="text-[11px] font-mono text-slate-500">исход: {e.outcome}</span>
                 )}
-                <span className="w-full text-[13px] text-slate-600 leading-snug">
+                <span className="w-full text-[13px] text-slate-300 leading-snug">
                   {String(e.reasonRu || '').slice(0, 220)}
                 </span>
               </li>

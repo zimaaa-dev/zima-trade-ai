@@ -440,7 +440,7 @@ export const IntelligenceView: React.FC = () => {
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-base sm:text-lg font-extrabold text-slate-900 leading-snug">
+              <h2 className="text-base sm:text-lg font-extrabold text-white leading-snug">
                 Источники Новостей, Telegram-Каналы и Парсер Сигналов
               </h2>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-500/30 whitespace-nowrap shrink-0">
@@ -491,7 +491,7 @@ export const IntelligenceView: React.FC = () => {
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs sm:text-sm font-bold text-slate-900">
+              <span className="text-xs sm:text-sm font-bold text-white">
                 Telegram-уведомления: <a href="https://t.me/zimatradeai_bot" target="_blank" rel="noreferrer" className="text-cyan-400 hover:underline">@zimatradeai_bot</a>
               </span>
               <span
@@ -516,7 +516,7 @@ export const IntelligenceView: React.FC = () => {
             value={tgChatIdInput}
             onChange={(e) => setTgChatIdInput(e.target.value)}
             placeholder="Chat ID (напр. 123456789)"
-            className="w-44 bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs font-mono text-slate-900 focus:outline-none focus:border-cyan-500"
+            className="w-44 bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
           />
           <button
             type="button"
@@ -531,7 +531,7 @@ export const IntelligenceView: React.FC = () => {
             type="button"
             onClick={handleSendTgTest}
             disabled={tgSendingTest}
-            className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-slate-900 text-xs font-mono font-bold transition flex items-center gap-1.5"
+            className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-mono font-bold transition flex items-center gap-1.5"
           >
             <Send className="w-3.5 h-3.5" />
             <span>{tgSendingTest ? 'Отправка...' : 'Тест в Telegram'}</span>
@@ -556,7 +556,7 @@ export const IntelligenceView: React.FC = () => {
           <button
             type="button"
             onClick={() => setStatusBanner(null)}
-            className="text-slate-400 hover:text-slate-900 text-xs shrink-0"
+            className="text-slate-400 hover:text-white text-xs shrink-0"
           >
             Закрыть
           </button>
@@ -571,7 +571,7 @@ export const IntelligenceView: React.FC = () => {
             <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2 min-w-0">
                 <Plus className="w-4 h-4 text-cyan-400 shrink-0" />
-                <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-900 truncate">
+                <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-white truncate">
                   Добавить источник новостей / ТГ-канал
                 </h3>
               </div>
@@ -589,7 +589,7 @@ export const IntelligenceView: React.FC = () => {
                   <select
                     value={newSourceType}
                     onChange={(e) => setNewSourceType(e.target.value as NewsSourceType)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:border-cyan-500"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
                   >
                     <option value="TELEGRAM">Telegram-канал (@ / t.me)</option>
                     <option value="RSS">Новостной RSS / Крипто-СМИ</option>
@@ -605,7 +605,7 @@ export const IntelligenceView: React.FC = () => {
                   <select
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value as any)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:border-cyan-500"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
                   >
                     <option value="CRYPTO_SIGNALS">Торговые сетапы (LONG/SHORT)</option>
                     <option value="WHALE_ALERTS">Движения китов и объемов</option>
@@ -624,7 +624,7 @@ export const IntelligenceView: React.FC = () => {
                   value={newUsername}
                   onChange={(e) => setNewUsername(e.target.value)}
                   placeholder="@channel_username или https://t.me/..."
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:border-cyan-500"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
                 />
               </div>
 
@@ -638,7 +638,7 @@ export const IntelligenceView: React.FC = () => {
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     placeholder="Напр.: Alpha Whale Signals"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:border-cyan-500"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
                   />
                 </div>
 
@@ -662,7 +662,7 @@ export const IntelligenceView: React.FC = () => {
               <button
                 type="submit"
                 disabled={addingSource}
-                className="w-full py-2.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-slate-900 text-xs font-bold rounded-xl shadow-lg shadow-cyan-900/20 transition flex items-center justify-center gap-2"
+                className="w-full py-2.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-cyan-900/20 transition flex items-center justify-center gap-2"
               >
                 <Plus className="w-4 h-4 shrink-0" />
                 <span>{addingSource ? 'Подключение источника...' : 'Добавить источник в парсер'}</span>
@@ -688,7 +688,7 @@ export const IntelligenceView: React.FC = () => {
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition border flex items-center gap-1 ${
                         alreadyAdded
                           ? 'bg-emerald-950/40 text-emerald-400 border-emerald-500/30 cursor-default'
-                          : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-cyan-500/50 hover:text-slate-900'
+                          : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-cyan-500/50 hover:text-white'
                       }`}
                     >
                       <span>{alreadyAdded ? '✓' : '+'}</span>
@@ -707,7 +707,7 @@ export const IntelligenceView: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3 mb-3">
               <div className="flex items-center gap-2 min-w-0">
                 <MessageSquare className="w-4 h-4 text-emerald-400 shrink-0" />
-                <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-900">
+                <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-white">
                   Живая лента сигналов из подключенных каналов ({parsedNewsFeed.length})
                 </h3>
               </div>
@@ -745,7 +745,7 @@ export const IntelligenceView: React.FC = () => {
                             <BadgeIcon className="w-3 h-3" />
                             <span>{badge.label}</span>
                           </span>
-                          <span className="font-bold text-slate-900 truncate">{item.sourceTitle}</span>
+                          <span className="font-bold text-white truncate">{item.sourceTitle}</span>
                           <span className="text-slate-400 text-[11px] truncate">({item.sourceHandle})</span>
                         </div>
 
@@ -807,7 +807,7 @@ export const IntelligenceView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4 border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2 min-w-0">
             <Shield className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-900">
+            <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-white">
               Матрица подключенных источников ({channels.length}) и 14-дневного карантина
             </span>
           </div>
@@ -836,7 +836,7 @@ export const IntelligenceView: React.FC = () => {
                       <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${badge.color}`}>
                         {badge.label}
                       </span>
-                      <span className="font-bold text-slate-900 truncate">{ch.title}</span>
+                      <span className="font-bold text-white truncate">{ch.title}</span>
                     </div>
                     <div className="text-[11px] text-cyan-300 truncate mt-0.5">{ch.username}</div>
                   </div>
@@ -859,7 +859,7 @@ export const IntelligenceView: React.FC = () => {
                 <div className="grid grid-cols-3 gap-2 bg-slate-900/70 p-2 rounded-lg border border-slate-800/60 text-[11px]">
                   <div>
                     <span className="text-slate-500 block text-[10px]">Доверие</span>
-                    <span className="font-bold text-slate-900">{ch.trustScore.toFixed(0)}%</span>
+                    <span className="font-bold text-white">{ch.trustScore.toFixed(0)}%</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[10px]">Вес</span>
@@ -924,7 +924,7 @@ export const IntelligenceView: React.FC = () => {
                     className={`hover:bg-slate-800/30 transition ${!isEnabled ? 'opacity-60' : ''}`}
                   >
                     <td className="py-2.5 px-3">
-                      <div className="font-bold text-slate-900">{ch.title}</div>
+                      <div className="font-bold text-white">{ch.title}</div>
                       <span className="text-[11px] text-cyan-400">{ch.username}</span>
                     </td>
                     <td className="py-2.5 px-3">
@@ -966,7 +966,7 @@ export const IntelligenceView: React.FC = () => {
                             style={{ width: `${ch.trustScore}%` }}
                           />
                         </div>
-                        <span className="font-bold text-slate-900">{ch.trustScore.toFixed(0)}%</span>
+                        <span className="font-bold text-white">{ch.trustScore.toFixed(0)}%</span>
                       </div>
                     </td>
                     <td className="py-2.5 px-3">
@@ -979,7 +979,7 @@ export const IntelligenceView: React.FC = () => {
                       <span className="text-slate-500 mx-1">·</span>
                       <span className="text-emerald-400 font-bold">{(ch.winRateShadow * 100).toFixed(0)}%</span>
                     </td>
-                    <td className="py-2.5 px-3 font-semibold text-slate-900">x{ch.profitFactor.toFixed(2)}</td>
+                    <td className="py-2.5 px-3 font-semibold text-white">x{ch.profitFactor.toFixed(2)}</td>
                     <td className="py-2.5 px-3 text-right">
                       <div className="flex items-center justify-end gap-2">
                         <button
@@ -1020,7 +1020,7 @@ export const IntelligenceView: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 className="text-sm font-bold text-white">
                 Мультитаймфрейм-контекст (1m–1D) и Контракт ИИ v1.0
               </h3>
               <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-cyan-300">
@@ -1043,7 +1043,7 @@ export const IntelligenceView: React.FC = () => {
                 }}
                 className={`px-2.5 py-1 rounded-lg border transition whitespace-nowrap shrink-0 ${
                   mtfSymbol === sym
-                    ? 'bg-cyan-500 text-slate-100 border-cyan-400 font-bold'
+                    ? 'bg-cyan-500 text-slate-950 border-cyan-400 font-bold'
                     : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-700'
                 }`}
               >
@@ -1153,7 +1153,7 @@ export const IntelligenceView: React.FC = () => {
                   key={idx}
                   type="button"
                   onClick={() => setInputText(p.text)}
-                  className="px-2.5 py-1 rounded bg-slate-950 border border-slate-800 text-[11px] text-slate-300 hover:border-cyan-500/50 hover:text-slate-900 transition"
+                  className="px-2.5 py-1 rounded bg-slate-950 border border-slate-800 text-[11px] text-slate-300 hover:border-cyan-500/50 hover:text-white transition"
                 >
                   {p.title}
                 </button>
@@ -1165,7 +1165,7 @@ export const IntelligenceView: React.FC = () => {
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder="Вставьте сюда сырой текст торгового сигнала из Telegram..."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs font-mono text-slate-900 focus:outline-none focus:border-cyan-500"
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
             />
 
             {errorMsg && (
@@ -1181,7 +1181,7 @@ export const IntelligenceView: React.FC = () => {
               type="button"
               onClick={() => handleParse()}
               disabled={parsing}
-              className="w-full sm:w-auto justify-center px-5 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-slate-900 text-xs font-bold rounded-xl shadow-lg shadow-cyan-900/30 transition flex items-center gap-2"
+              className="w-full sm:w-auto justify-center px-5 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-cyan-900/30 transition flex items-center gap-2"
             >
               <Sparkles className="w-4 h-4 shrink-0" />
               <span>{parsing ? 'Разбор сигнала...' : 'Запустить 2-ступенчатый парсер'}</span>
@@ -1225,7 +1225,7 @@ export const IntelligenceView: React.FC = () => {
                     </span>
                   </div>
                   <span>
-                    Коэф. R:R: <strong className="text-slate-900">{parseResult.freshness.riskRewardRatio?.toFixed(2)}</strong> (Мин: 1.20)
+                    Коэф. R:R: <strong className="text-white">{parseResult.freshness.riskRewardRatio?.toFixed(2)}</strong> (Мин: 1.20)
                   </span>
                 </div>
 
@@ -1240,7 +1240,7 @@ export const IntelligenceView: React.FC = () => {
                 <div className="grid grid-cols-2 gap-2 text-[11px] bg-slate-950 p-3 rounded-lg border border-slate-800">
                   <div>
                     <span className="text-slate-500 block">Инструмент / Направление</span>
-                    <span className="font-bold text-slate-900">
+                    <span className="font-bold text-white">
                       {parseResult.parsed.symbol} [{parseResult.parsed.side}]
                     </span>
                   </div>
@@ -1254,7 +1254,7 @@ export const IntelligenceView: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-slate-500 block">Пройдено пути к TP1</span>
-                    <span className="font-bold text-slate-900">
+                    <span className="font-bold text-white">
                       {(parseResult.freshness.pathProgressionPct * 100).toFixed(1)}% (Лимит: 30%)
                     </span>
                   </div>
