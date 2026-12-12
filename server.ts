@@ -1422,7 +1422,7 @@ function buildPersistPayload() {
     parsedNewsFeed: systemState.parsedNewsFeed,
     botTradeLogs: systemState.botTradeLogs,
     xaiDecisions: systemState.xaiDecisions,
-    conductorJournal: (systemState.conductorJournal || []).slice(0, 300),
+    conductorJournal: (systemState.conductorJournal || []).slice(0, 500),
     exchangeOrders: (systemState.exchangeOrders || []).slice(0, 200),
     systemRecoveryLog: (systemState.systemRecoveryLog || []).slice(0, 40),
     unverifiedProtectionSymbols: systemState.unverifiedProtectionSymbols || [],
@@ -1848,7 +1848,7 @@ function loadPersistedState(): void {
       if (Array.isArray(parsed.conductorJournal)) {
         systemState.conductorJournal = parsed.conductorJournal
           .filter((e: any) => e && typeof e.symbol === 'string' && typeof e.entryPrice === 'number')
-          .slice(0, 300);
+          .slice(0, 500);
       }
       if (Array.isArray(parsed.notifications)) {
         systemState.notifications = parsed.notifications.map((n: any) => ({
@@ -8003,6 +8003,13 @@ function addThrottledRiskGuardLog(
 
 let tournamentScanCursor = 0;
 
+// Hourly scan universe: top-N symbols by turnover frozen for 1h. Concentrates
+// scans on liquid names, lets verdict cache hit, cuts LLM spend ~10x.
+// BTC/ETH always included as benchmarks; strong TG signals still break in.
+const HOURLY_UNIVERSE_SIZE = 15;
+const HOURLY_UNIVERSE_TTL_MS = 60 * 60 * 1000;
+let hourlyUniverse: { symbols: string[]; expiresAt: number } | null = null;
+
 // Strict Institutional Top-20 Crypto Majors Whitelist (Passivbot / Freqtrade NFI Standard)
 // Completely eliminates newly listed meme coins, pre-market tokens, and US stock synthetics.
 const INSTITUTIONAL_CRYPTO_WHITELIST = [
@@ -9097,6 +9104,22 @@ async function runBotEngineCycle() {
           return;
         }
 
+        // Hourly universe snapshot: freeze top-N by turnover for 1h (BTC/ETH always
+        // in). Batch scans walk only this pool; strong TG signals still break in below.
+        if (!hourlyUniverse || nowCycleTs >= hourlyUniverse.expiresAt) {
+          const turnoverOf = (s: string) =>
+            Number(systemState.screenerSymbols.find((m: any) => m.symbol === s)?.turnover24h) || 0;
+          const top = [...availableCandidates]
+            .sort((a, b) => turnoverOf(b) - turnoverOf(a))
+            .slice(0, HOURLY_UNIVERSE_SIZE);
+          for (const anchor of ['BTCUSDT', 'ETHUSDT']) {
+            if (availableCandidates.includes(anchor) && !top.includes(anchor)) top.push(anchor);
+          }
+          hourlyUniverse = { symbols: top, expiresAt: nowCycleTs + HOURLY_UNIVERSE_TTL_MS };
+        }
+        const scanUniverse = availableCandidates.filter((s) => hourlyUniverse!.symbols.includes(s));
+        const batchPool = scanUniverse.length >= 3 ? scanUniverse : availableCandidates;
+
         // Single-scan 8-symbol market batch shared across all active strategies
         const batchSet = new Set<string>();
         const tgSignalSymbols = systemState.parsedNewsFeed
@@ -9114,12 +9137,12 @@ async function runBotEngineCycle() {
           if (batchSet.size < 3) batchSet.add(tgSym);
         }
         if (batchSet.size < 8) {
-          batchSet.add(availableCandidates[0]);
+          batchSet.add(batchPool[0]);
         }
-        for (let i = 0; i < availableCandidates.length && batchSet.size < 8; i++) {
-          batchSet.add(availableCandidates[(tournamentScanCursor + i) % availableCandidates.length]);
+        for (let i = 0; i < batchPool.length && batchSet.size < 8; i++) {
+          batchSet.add(batchPool[(tournamentScanCursor + i) % batchPool.length]);
         }
-        tournamentScanCursor = (tournamentScanCursor + 5) % Math.max(1, availableCandidates.length);
+        tournamentScanCursor = (tournamentScanCursor + 5) % Math.max(1, batchPool.length);
         const batchSymbols = Array.from(batchSet);
 
         const btcMeta = systemState.screenerSymbols.find((s) => s.symbol === 'BTCUSDT');
@@ -9703,21 +9726,16 @@ async function runBotEngineCycle() {
           systemState.metaFilterStats.totalEvaluated += 1;
           systemState.metaFilterStats.lastMetaProbability = metaVerdict.metaProbability;
           if (!metaVerdict.passed) {
+            // Demoted from hard gate to advisory: the entry conductor sees the
+            // meta-probability reason in its prompt and decides itself.
             systemState.metaFilterStats.rejectedCount += 1;
             systemState.metaFilterStats.lastRejectReason =
               `${side} ${cand.symbol}: ${metaVerdict.reason || 'Meta-Filter reject'}`.slice(0, 180);
-            addThrottledRiskGuardLog(`meta:${actingBot.agentId}:${cand.symbol}:${side}`, {
-              botId: actingBot.agentId,
-              botName: actingBot.name,
-              symbol: cand.symbol,
-              side,
-              price: cand.bestBid,
-              message: metaVerdict.reason || `Meta-Filter отклонил ${side} ${cand.symbol}`,
-              rttMs: activeEx === 'OKX' ? systemState.pings.okx : systemState.pings.bybit,
-            });
-            continue;
+            const metaAdv = `Meta-Filter [p=${Math.round(metaVerdict.metaProbability * 100)}%]: ${metaVerdict.reason || 'низкая вероятность TP до SL'}`.slice(0, 200);
+            (cand as any).policyAdvisory = [(cand as any).policyAdvisory, metaAdv].filter(Boolean).join('; ').slice(0, 340);
+          } else {
+            systemState.metaFilterStats.passedCount += 1;
           }
-          systemState.metaFilterStats.passedCount += 1;
 
           (cand as any).mtfContext = candMtf || undefined;
           (cand as any).effectiveBotSession = effectiveBotSession;
@@ -9836,6 +9854,11 @@ async function runBotEngineCycle() {
           // Journal every fresh verdict and paper-track the candidate with the bot's
           // SL/TP distances — this measures whether REJECTs avoid losers (see summary).
           if (verdict && !verdict.fromCache) {
+            // Dedup: one journal entry per symbol+side per 30 min keeps stats clean.
+            const journalDup = (systemState.conductorJournal || []).some(
+              (e) => e.symbol === targetSymbol && e.side === side && Date.now() - e.ts < 30 * 60_000
+            );
+            if (!journalDup) {
             systemState.conductorJournal.unshift({
               id: xaiId,
               ts: Date.now(),
@@ -9854,7 +9877,8 @@ async function runBotEngineCycle() {
               worstPnlPct: 0,
               policyAdvisory: (bestCandidate as any).policyAdvisory || undefined,
             });
-            if (systemState.conductorJournal.length > 300) systemState.conductorJournal.pop();
+            if (systemState.conductorJournal.length > 500) systemState.conductorJournal.pop();
+            }
           }
           if (!verdictAllowsTrade(verdict, { symbol: targetSymbol, side })) {
             const gateReason = verdict
@@ -10425,6 +10449,9 @@ app.get('/api/bots/state', (_req: Request, res: Response) => {
     policyStats: systemState.policyStats,
     conductorJournal: summarizeConductorJournal(systemState.conductorJournal || []),
     conductorJournalRecent: (systemState.conductorJournal || []).slice(0, 20),
+    hourlyUniverse: hourlyUniverse
+      ? { symbols: hourlyUniverse.symbols, minutesLeft: Math.max(0, Math.round((hourlyUniverse.expiresAt - Date.now()) / 60000)) }
+      : null,
     recalibrationStats: computeRecalibrationStats(),
     aiPolicySummary: {
       primaryEvent: syncedPrimaryEvent,
