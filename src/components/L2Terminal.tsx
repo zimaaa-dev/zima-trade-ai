@@ -341,7 +341,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                 onClick={() => setSelectedSymbol(item.symbol)}
                 className={`px-3 py-2 rounded-lg border text-left flex-shrink-0 transition-all font-mono ${
                   isSelected
-                    ? 'bg-cyan-950/60 border-cyan-500/50 text-white shadow-md shadow-cyan-950'
+                    ? 'bg-cyan-950/60 border-cyan-500/50 text-slate-900 shadow-md shadow-cyan-950'
                     : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:border-slate-700'
                 }`}
               >
@@ -367,7 +367,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                   </div>
                 </div>
                 <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-1">
-                  <span className="text-white font-semibold">${item.price.toLocaleString()}</span>
+                  <span className="text-slate-900 font-semibold">${item.price.toLocaleString()}</span>
                   <span className="text-slate-500">•</span>
                   <span className="text-emerald-400">Оборот ${(item.turnover24h / 1e6).toFixed(0)} млн</span>
                   <span className="text-slate-500">•</span>
@@ -389,7 +389,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
             <div className="flex flex-wrap items-start justify-between gap-2 mb-3 border-b border-slate-800 pb-2.5">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-extrabold text-white text-base font-mono">{selectedSymbol}</span>
+                  <span className="font-extrabold text-slate-900 text-base font-mono">{selectedSymbol}</span>
                   <span className="text-xs text-slate-300 font-semibold leading-snug">
                     Живая очередь заявок с биржи {exchangeLabel} (Биржевой стакан L2)
                   </span>
@@ -441,7 +441,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                 <MetricTooltip metric="VWAP" value={liveVwap}>
                   <span className="text-[10px] text-slate-400 truncate">Средняя VWAP</span>
                 </MetricTooltip>
-                <div className="font-bold text-white mt-0.5 truncate">
+                <div className="font-bold text-slate-900 mt-0.5 truncate">
                   ${liveVwap.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </div>
               </div>
@@ -506,7 +506,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                 <MetricTooltip metric="SPREAD_BPS" value={spreadBps}>
                   <span className="text-slate-300 font-sans">Разница цен (Спред):</span>
                 </MetricTooltip>
-                <span className="font-bold text-white">${spread.toFixed(2)}</span>
+                <span className="font-bold text-slate-900">${spread.toFixed(2)}</span>
                 <span className={`text-[10px] px-1.5 py-0.5 rounded ${spreadPct > 0.25 ? 'bg-rose-900 text-rose-300' : 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/30'}`}>
                   {spreadBps.toFixed(1)} б.п. ({spreadPct <= 0.15 ? 'Выгодно' : 'Повышенный'})
                 </span>
@@ -569,7 +569,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                     <MetricTooltip metric="VWAP" value={lastExecution.execution.vwapPrice}>
                       <span className="text-slate-400 block text-[10px]">Средняя (VWAP)</span>
                     </MetricTooltip>
-                    <span className="font-bold text-white">${lastExecution.execution.vwapPrice?.toFixed(2)}</span>
+                    <span className="font-bold text-slate-900">${lastExecution.execution.vwapPrice?.toFixed(2)}</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[10px]">Отклонение</span>
@@ -622,7 +622,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                   className={`py-1.5 px-2 rounded-md text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 ${
                     side === 'LONG'
                       ? 'bg-emerald-600 text-white shadow-md shadow-emerald-900'
-                      : 'text-slate-400 hover:text-white'
+                      : 'text-slate-400 hover:text-slate-900'
                   }`}
                 >
                   <TrendingUp className="w-3.5 h-3.5 shrink-0" />
@@ -634,7 +634,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                   className={`py-1.5 px-2 rounded-md text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 ${
                     side === 'SHORT'
                       ? 'bg-rose-600 text-white shadow-md shadow-rose-900'
-                      : 'text-slate-400 hover:text-white'
+                      : 'text-slate-400 hover:text-slate-900'
                   }`}
                 >
                   <TrendingDown className="w-3.5 h-3.5 shrink-0" />
@@ -647,7 +647,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                   type="button"
                   onClick={() => setOrderType('MARKET')}
                   className={`py-1.5 px-2 rounded-md text-[11px] sm:text-xs font-bold transition truncate ${
-                    orderType === 'MARKET' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                    orderType === 'MARKET' ? 'bg-slate-800 text-slate-900' : 'text-slate-400 hover:text-slate-900'
                   }`}
                 >
                   По рынку (Сразу)
@@ -656,7 +656,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                   type="button"
                   onClick={() => setOrderType('LIMIT')}
                   className={`py-1.5 px-2 rounded-md text-[11px] sm:text-xs font-bold transition truncate ${
-                    orderType === 'LIMIT' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
+                    orderType === 'LIMIT' ? 'bg-slate-800 text-slate-900' : 'text-slate-400 hover:text-slate-900'
                   }`}
                 >
                   Лимитный (По цене)
@@ -674,7 +674,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                   type="number"
                   value={limitPrice}
                   onChange={(e) => setLimitPrice(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-900 focus:outline-none focus:border-cyan-500"
                 />
               </div>
             )}
@@ -700,7 +700,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                 type="number"
                 value={stopLoss}
                 onChange={(e) => setStopLoss(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-900 focus:outline-none focus:border-cyan-500"
               />
             </div>
 
@@ -720,7 +720,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                   setQty(e.target.value);
                   setAutoRisk15(false);
                 }}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-900 focus:outline-none focus:border-cyan-500"
               />
             </div>
 
@@ -740,7 +740,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                     type="number"
                     value={tp1}
                     onChange={(e) => setTp1(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs font-mono text-white"
+                    className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs font-mono text-slate-900"
                   />
                 </div>
                 <div>
@@ -749,7 +749,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                     type="number"
                     value={tp2}
                     onChange={(e) => setTp2(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs font-mono text-white"
+                    className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs font-mono text-slate-900"
                   />
                 </div>
                 <div>
@@ -758,7 +758,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                     type="number"
                     value={tp3}
                     onChange={(e) => setTp3(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs font-mono text-white"
+                    className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs font-mono text-slate-900"
                   />
                 </div>
               </div>
@@ -783,8 +783,8 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                 isKillSwitchActive
                   ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                   : side === 'LONG'
-                  ? 'bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white shadow-emerald-900/40'
-                  : 'bg-gradient-to-r from-rose-600 to-red-500 hover:from-rose-500 hover:to-red-400 text-white shadow-rose-900/40'
+                  ? 'bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-slate-900 shadow-emerald-900/40'
+                  : 'bg-gradient-to-r from-rose-600 to-red-500 hover:from-rose-500 hover:to-red-400 text-slate-900 shadow-rose-900/40'
               }`}
             >
               {executing ? (
@@ -812,12 +812,12 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
         {/* Header & Controls */}
         <div className="flex flex-wrap items-start sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
           <div className="flex items-start sm:items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-600 to-blue-600 flex items-center justify-center text-slate-950 font-bold shadow-md shadow-cyan-950 shrink-0">
-              <Bot className="w-5 h-5 text-slate-950" />
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-600 to-blue-600 flex items-center justify-center text-slate-100 font-bold shadow-md shadow-cyan-950 shrink-0">
+              <Bot className="w-5 h-5 text-slate-100" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-xs sm:text-sm font-extrabold text-white uppercase tracking-wider">
+                <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wider">
                   Автономные торговые боты (
                   {
                     activeExchange === 'OKX' && okxDemoTrading
@@ -906,7 +906,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                       )}
                     </div>
                     <div className="min-w-0">
-                      <h4 className="font-bold text-xs text-white truncate">{botItem.name}</h4>
+                      <h4 className="font-bold text-xs text-slate-900 truncate">{botItem.name}</h4>
                       <span className="text-[10px] text-slate-400 font-mono block truncate">
                         Риск {botItem.riskPerTradePct ?? 1.5}% · {botItem.leverage ?? 10}x · RR 1:{botItem.tpSlRatio ?? 1.8}
                       </span>
@@ -932,7 +932,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                     <MetricTooltip metric="QUARANTINE_TRADES" value={botItem.tradesCount} showIcon={false}>
                       <span className="text-slate-400 block truncate">Сделок</span>
                     </MetricTooltip>
-                    <span className="text-white font-bold block mt-0.5">{botItem.tradesCount}</span>
+                    <span className="text-slate-900 font-bold block mt-0.5">{botItem.tradesCount}</span>
                   </div>
                   <div className="min-w-0">
                     <MetricTooltip metric="PROFIT_FACTOR" value={botItem.profitFactor} showIcon={false}>
@@ -1150,7 +1150,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                       return (
                         <tr key={pos.id} className="hover:bg-slate-800/30">
                           <td className="py-2.5 px-3">
-                            <div className="font-bold text-white">{pos.symbol}</div>
+                            <div className="font-bold text-slate-900">{pos.symbol}</div>
                             <span
                               title={venue.detailText}
                               className={`inline-block mt-0.5 px-1.5 py-0.2 rounded border text-[9px] font-bold tracking-wide ${venueClass}`}
@@ -1187,7 +1187,7 @@ export const L2Terminal: React.FC<L2TerminalProps> = ({
                       </td>
                       <td className="py-2.5 px-3 text-slate-200">{pos.qty}</td>
                       <td className="py-2.5 px-3 text-slate-300">${pos.entryVwap.toFixed(2)}</td>
-                      <td className="py-2.5 px-3 text-white font-semibold">
+                      <td className="py-2.5 px-3 text-slate-900 font-semibold">
                         <span className="flex items-center gap-1">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                           ${pos.currentPrice.toFixed(2)}

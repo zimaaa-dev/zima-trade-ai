@@ -195,7 +195,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
           </span>
         </div>
 
-        <div className="text-white font-semibold text-xs leading-snug">{row.label}</div>
+        <div className="text-slate-900 font-semibold text-xs leading-snug">{row.label}</div>
         {row.botName && (
           <div className="text-[11px] text-cyan-400 flex items-center gap-1.5">
             <span>Стратегия:</span>
@@ -206,7 +206,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
         <div className="space-y-1 pt-1 border-t border-slate-800/80 tabular-nums">
           <div className="flex items-center justify-between gap-4">
             <span className="text-slate-400">Капитал (Equity):</span>
-            <span className="text-white font-bold">
+            <span className="text-slate-900 font-bold">
               ${row.equityUsdt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT
             </span>
           </div>
@@ -267,7 +267,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-3.5">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-sm font-bold text-white tracking-wide flex items-center gap-2">
+            <h2 className="text-sm font-bold text-slate-900 tracking-wide flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-emerald-400" />
               <span>Кривая Доходности (Equity Curve) и Защитный Коридор Риск-Файрвола</span>
             </h2>
@@ -294,7 +294,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
               className={`px-2.5 py-1.5 rounded-lg text-xs font-mono border transition flex items-center gap-1.5 ${
                 showFirewallBarriers
                   ? 'bg-amber-950/60 text-amber-200 border-amber-500/40 font-semibold'
-                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
+                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-900'
               }`}
               title="Показать или скрыть горизонтальные линии защитных порогов Риск-Файрвола (-3% и -5%) на графике капитала"
             >
@@ -316,8 +316,8 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
                 onClick={() => onTimeWindowChange(tw)}
                 className={`px-2.5 py-1 rounded-md transition whitespace-nowrap shrink-0 ${
                   timeWindow === tw
-                    ? 'bg-slate-800 text-white font-semibold border border-white/10'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-slate-800 text-slate-900 font-semibold border border-slate-800'
+                    : 'text-slate-400 hover:text-slate-900'
                 }`}
               >
                 {tw === 'ALL' ? 'Все время' : tw === '7D' ? 'За 7 дней' : 'За 24 часа'}
@@ -333,7 +333,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
               className={`px-2.5 py-1 rounded-md transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 chartMode === 'EQUITY'
                   ? 'bg-emerald-950/90 text-emerald-300 font-semibold border border-emerald-500/40'
-                  : 'text-slate-400 hover:text-white'
+                  : 'text-slate-400 hover:text-slate-900'
               }`}
             >
               <TrendingUp className="w-3.5 h-3.5" />
@@ -346,7 +346,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
               className={`px-2.5 py-1 rounded-md transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 chartMode === 'COMBINED'
                   ? 'bg-cyan-950/90 text-cyan-300 font-semibold border border-cyan-500/40'
-                  : 'text-slate-400 hover:text-white'
+                  : 'text-slate-400 hover:text-slate-900'
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -359,7 +359,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
               className={`px-2.5 py-1 rounded-md transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 chartMode === 'DRAWDOWN'
                   ? 'bg-rose-950/90 text-rose-300 font-semibold border border-rose-500/40'
-                  : 'text-slate-400 hover:text-white'
+                  : 'text-slate-400 hover:text-slate-900'
               }`}
             >
               <TrendingDown className="w-3.5 h-3.5" />
@@ -374,7 +374,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
         <div className="bg-slate-950/90 border border-slate-800/90 rounded-lg p-3 flex flex-col justify-between">
           <span className="text-slate-400 text-[11px]">Текущий капитал vs Старт периода</span>
           <div className="flex items-baseline justify-between mt-1">
-            <span className="text-base font-bold text-white">
+            <span className="text-base font-bold text-slate-900">
               ${equityAnalytics.currentEquityUsdt.toLocaleString('en-US', { minimumFractionDigits: 2 })}
             </span>
             <span
@@ -396,7 +396,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
               ${equityAnalytics.peakEquityUsdt.toLocaleString('en-US', { minimumFractionDigits: 2 })}
             </span>
             <span className="text-slate-400 text-[11px]">
-              Точек на кривой: <strong className="text-white">{chartData.length}</strong>
+              Точек на кривой: <strong className="text-slate-900">{chartData.length}</strong>
             </span>
           </div>
         </div>
@@ -448,7 +448,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
                   <stop offset="100%" stopColor="#f43f5e" stopOpacity={0.45} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#262622" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#e3e3da" vertical={false} />
               <XAxis
                 dataKey="timeFormatted"
                 stroke="#76766E"
@@ -506,8 +506,8 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
                 strokeWidth={2.5}
                 fill="url(#rechartsDrawdownGrad)"
                 baseValue={0}
-                dot={{ r: 3.5, fill: '#f43f5e', stroke: '#0A0A09', strokeWidth: 1.5 }}
-                activeDot={{ r: 6, fill: '#fb7185', stroke: '#ffffff', strokeWidth: 1.5 }}
+                dot={{ r: 3.5, fill: '#f43f5e', stroke: '#f5f5f0', strokeWidth: 1.5 }}
+                activeDot={{ r: 6, fill: '#fb7185', stroke: '#141412', strokeWidth: 1.5 }}
               />
             </ComposedChart>
           ) : (
@@ -519,7 +519,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
                   <stop offset="100%" stopColor="#D99E2B" stopOpacity={0.01} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#262622" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#e3e3da" vertical={false} />
               <XAxis
                 dataKey="timeFormatted"
                 stroke="#76766E"
@@ -550,7 +550,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
               <ReferenceLine
                 yAxisId="equity"
                 y={equityAnalytics.startEquityUsdt}
-                stroke="#3A3A35"
+                stroke="#d8d8ce"
                 strokeDasharray="3 3"
                 label={{
                   value: `Старт ($${equityAnalytics.startEquityUsdt.toLocaleString('en-US')})`,
@@ -632,8 +632,8 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
                 stroke="#10b981"
                 strokeWidth={2.5}
                 fill="url(#rechartsEquityGrad)"
-                dot={{ r: 3.5, fill: '#10b981', stroke: '#0A0A09', strokeWidth: 1.5 }}
-                activeDot={{ r: 6, fill: '#34d399', stroke: '#ffffff', strokeWidth: 1.5 }}
+                dot={{ r: 3.5, fill: '#10b981', stroke: '#f5f5f0', strokeWidth: 1.5 }}
+                activeDot={{ r: 6, fill: '#34d399', stroke: '#141412', strokeWidth: 1.5 }}
               />
             </ComposedChart>
           )}
@@ -666,7 +666,7 @@ export const EquityCurveChart: React.FC<EquityCurveChartProps> = ({
             <Activity className="w-3.5 h-3.5 text-cyan-400" />
             <span>
               Live отметка:{' '}
-              <strong className="text-white">
+              <strong className="text-slate-900">
                 ${latestRow.equityUsdt.toLocaleString('en-US', { minimumFractionDigits: 2 })} USDT
               </strong>
             </span>

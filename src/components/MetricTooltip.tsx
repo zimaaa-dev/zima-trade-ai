@@ -556,7 +556,7 @@ export const MetricTooltip: React.FC<MetricTooltipProps> = ({
               <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-400">
                 {def.shortTag}
               </div>
-              <div className="text-xs font-bold text-white leading-snug mt-0.5">
+              <div className="text-xs font-bold text-slate-900 leading-snug mt-0.5">
                 {def.title}
               </div>
             </div>

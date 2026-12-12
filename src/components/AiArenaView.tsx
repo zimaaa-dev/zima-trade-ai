@@ -808,7 +808,7 @@ export const AiArenaView: React.FC = () => {
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm sm:text-base font-bold text-white leading-snug">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
                 Торговые стратегии и калибровка факторов
               </h2>
             </div>
@@ -825,7 +825,7 @@ export const AiArenaView: React.FC = () => {
             onClick={() => setShowNewsManager((prev) => !prev)}
             className={`px-3 py-2 rounded-lg text-xs font-mono font-semibold transition flex items-center gap-1.5 border ${
               showNewsManager
-                ? 'bg-cyan-500 text-slate-950 border-cyan-400 font-bold'
+                ? 'bg-cyan-500 text-slate-100 border-cyan-400 font-bold'
                 : 'bg-slate-950 hover:bg-slate-800 text-cyan-300 border-cyan-500/40'
             }`}
           >
@@ -874,7 +874,7 @@ export const AiArenaView: React.FC = () => {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <h3 className="text-sm font-bold text-white">
+              <h3 className="text-sm font-bold text-slate-900">
                 ИИ-Дирижёр стратегий (Ollama Cloud · {agents.length || 17} стратегий)
               </h3>
               <span className="text-[11px] font-mono text-slate-400">
@@ -904,7 +904,7 @@ export const AiArenaView: React.FC = () => {
               type="button"
               onClick={handleRunConductorNow}
               disabled={runningConductor}
-              className="px-3 py-1.5 bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-bold rounded-lg text-xs font-mono transition whitespace-nowrap shrink-0 flex items-center gap-1.5"
+              className="px-3 py-1.5 bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-100 font-bold rounded-lg text-xs font-mono transition whitespace-nowrap shrink-0 flex items-center gap-1.5"
             >
               <Sparkles className={`w-3.5 h-3.5 shrink-0 ${runningConductor ? 'animate-spin' : ''}`} />
               <span>{runningConductor ? 'Анализ ИИ...' : 'Запустить анализ ИИ'}</span>
@@ -964,7 +964,7 @@ export const AiArenaView: React.FC = () => {
 
               <div>
                 <div className="text-[11px] text-slate-400">Последний вердикт</div>
-                <div className="text-sm font-bold text-white mt-0.5">
+                <div className="text-sm font-bold text-slate-900 mt-0.5">
                   {conductorStatus.latestDecision
                     ? conductorStatus.latestDecision.source === 'OLLAMA_AI'
                       ? `Ollama Cloud (${conductorStatus.latestDecision.modelUsed})`
@@ -1170,7 +1170,7 @@ export const AiArenaView: React.FC = () => {
                 <Send className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-xs sm:text-sm font-bold text-white">
+                <h3 className="text-xs sm:text-sm font-bold text-slate-900">
                   Источники новостей и Telegram-каналы (TG Alpha Parser)
                 </h3>
                 <p className="text-[11px] text-slate-400">
@@ -1212,7 +1212,7 @@ export const AiArenaView: React.FC = () => {
               <select
                 value={newSourceType}
                 onChange={(e) => setNewSourceType(e.target.value as NewsSourceType)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:border-cyan-500"
               >
                 <option value="TELEGRAM">Telegram (@ / t.me)</option>
                 <option value="RSS">Новостной RSS</option>
@@ -1226,7 +1226,7 @@ export const AiArenaView: React.FC = () => {
                 value={newSourceHandle}
                 onChange={(e) => setNewSourceHandle(e.target.value)}
                 placeholder="@telegram_channel или ссылка t.me/..."
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:border-cyan-500"
               />
             </div>
             <div className="sm:col-span-3">
@@ -1235,14 +1235,14 @@ export const AiArenaView: React.FC = () => {
                 value={newSourceTitle}
                 onChange={(e) => setNewSourceTitle(e.target.value)}
                 placeholder="Название (необязательно)"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 focus:outline-none focus:border-cyan-500"
               />
             </div>
             <div className="sm:col-span-2">
               <button
                 type="submit"
                 disabled={addingSource}
-                className="w-full h-full py-2 px-3 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5"
+                className="w-full h-full py-2 px-3 bg-cyan-500 hover:bg-cyan-400 text-slate-100 font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5"
               >
                 <Plus className="w-4 h-4 shrink-0" />
                 <span>{addingSource ? '...' : 'Добавить'}</span>
@@ -1269,7 +1269,7 @@ export const AiArenaView: React.FC = () => {
                   className={`px-2 py-1 rounded-lg border transition ${
                     exists
                       ? 'bg-emerald-950/40 text-emerald-400 border-emerald-500/30'
-                      : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-cyan-500/50 hover:text-white'
+                      : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-cyan-500/50 hover:text-slate-900'
                   }`}
                 >
                   {exists ? '✓ ' : '+ '}
@@ -1295,7 +1295,7 @@ export const AiArenaView: React.FC = () => {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <span className={`w-2 h-2 rounded-full shrink-0 ${isEnabled ? 'bg-emerald-400 animate-pulse' : 'bg-slate-600'}`} />
-                      <span className="font-bold text-white truncate">{ch.title}</span>
+                      <span className="font-bold text-slate-900 truncate">{ch.title}</span>
                     </div>
                     <div className="text-[11px] text-cyan-300 truncate">
                       {ch.username} · Доверие {ch.trustScore.toFixed(0)}% · Сигналов: {ch.totalSignals || 1}
@@ -1332,7 +1332,7 @@ export const AiArenaView: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
-                <span className="text-xs font-bold uppercase tracking-wider text-white">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-900">
                   Последние обработанные новости и сигналы ({parsedNewsFeed.length})
                 </span>
                 <span className="px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-mono font-bold whitespace-nowrap">
@@ -1376,7 +1376,7 @@ export const AiArenaView: React.FC = () => {
                               НОВОЕ
                             </span>
                           )}
-                          <span className="font-bold text-white truncate">{item.sourceTitle}</span>
+                          <span className="font-bold text-slate-900 truncate">{item.sourceTitle}</span>
                           <span className="text-[10px] text-cyan-400 truncate">({item.sourceHandle})</span>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -1427,7 +1427,7 @@ export const AiArenaView: React.FC = () => {
               </div>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold text-white">
+                  <span className="font-bold text-slate-900">
                     Уведомления в Telegram: {tgStatus?.botUsername || '@zimatradeai_bot'}
                   </span>
                   <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold">
@@ -1447,7 +1447,7 @@ export const AiArenaView: React.FC = () => {
                   >
                     открыть {tgStatus?.botUsername || '@zimatradeai_bot'}
                   </a>{' '}
-                  и отправьте <code className="text-white">/start</code>, либо укажите ваш Chat ID:
+                  и отправьте <code className="text-slate-900">/start</code>, либо укажите ваш Chat ID:
                 </p>
               </div>
             </div>
@@ -1458,7 +1458,7 @@ export const AiArenaView: React.FC = () => {
                 value={tgChatIdInput}
                 onChange={(e) => setTgChatIdInput(e.target.value)}
                 placeholder="Chat ID (авто или вручную)"
-                className="w-44 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500"
+                className="w-44 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-cyan-500"
               />
               <button
                 type="button"
@@ -1473,7 +1473,7 @@ export const AiArenaView: React.FC = () => {
                 type="button"
                 onClick={handleTestTelegramPush}
                 disabled={testingTg}
-                className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-[11px] transition flex items-center gap-1.5"
+                className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-100 font-bold text-[11px] transition flex items-center gap-1.5"
               >
                 <Send className="w-3 h-3" />
                 <span>{testingTg ? 'Отправка...' : 'Тест в ТГ'}</span>
@@ -1500,7 +1500,7 @@ export const AiArenaView: React.FC = () => {
           <button
             type="button"
             onClick={() => setPromotionStatus(null)}
-            className="text-slate-400 hover:text-white text-xs shrink-0"
+            className="text-slate-400 hover:text-slate-900 text-xs shrink-0"
           >
             Закрыть
           </button>
@@ -1516,7 +1516,7 @@ export const AiArenaView: React.FC = () => {
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-white">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-900">
                   Институциональный контур защиты и Pro-исполнения
                 </span>
                 <span className="px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-400 text-[10px] font-mono font-bold whitespace-nowrap">
@@ -1562,7 +1562,7 @@ export const AiArenaView: React.FC = () => {
       {/* Portfolio Matrix Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
         <div>
-          <h3 className="text-sm font-bold text-white">
+          <h3 className="text-sm font-bold text-slate-900">
             Матрица {agents.length || 17} торговых стратегий
           </h3>
           <p className="text-xs text-slate-400">
@@ -1576,7 +1576,7 @@ export const AiArenaView: React.FC = () => {
             onClick={() => setStrategyFilter('ALL')}
             className={`px-3 py-1.5 rounded-lg border transition whitespace-nowrap shrink-0 ${
               strategyFilter === 'ALL'
-                ? 'bg-cyan-500 text-slate-950 border-cyan-400 font-bold'
+                ? 'bg-cyan-500 text-slate-100 border-cyan-400 font-bold'
                 : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
             }`}
           >
@@ -1587,7 +1587,7 @@ export const AiArenaView: React.FC = () => {
             onClick={() => setStrategyFilter('COMBO')}
             className={`px-3 py-1.5 rounded-lg border transition whitespace-nowrap shrink-0 ${
               strategyFilter === 'COMBO'
-                ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-bold'
+                ? 'bg-emerald-500 text-slate-100 border-emerald-400 font-bold'
                 : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
             }`}
           >
@@ -1598,7 +1598,7 @@ export const AiArenaView: React.FC = () => {
             onClick={() => setStrategyFilter('STANDBY')}
             className={`px-3 py-1.5 rounded-lg border transition whitespace-nowrap shrink-0 ${
               strategyFilter === 'STANDBY'
-                ? 'bg-slate-700 text-white border-slate-600 font-bold'
+                ? 'bg-slate-700 text-slate-900 border-slate-600 font-bold'
                 : 'bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-700'
             }`}
           >
@@ -1714,7 +1714,7 @@ export const AiArenaView: React.FC = () => {
                     </div>
                     <div>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <h3 className="font-bold text-sm text-white">{agent.name}</h3>
+                        <h3 className="font-bold text-sm text-slate-900">{agent.name}</h3>
                         {isShadowMode && (
                           <span className="px-1.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-500/50 text-cyan-300 text-[10px] font-mono font-bold whitespace-nowrap">
                             SHADOW-ОБКАТКА
@@ -1785,7 +1785,7 @@ export const AiArenaView: React.FC = () => {
                     <MetricTooltip metric="QUARANTINE_TRADES" value={agent.tradesCount} showIcon={false}>
                       <span className="text-[10px] text-slate-400 block">Опыт (Сделки)</span>
                     </MetricTooltip>
-                    <span className="font-bold text-white text-xs block mt-0.5">{agent.tradesCount}/30</span>
+                    <span className="font-bold text-slate-900 text-xs block mt-0.5">{agent.tradesCount}/30</span>
                     <span className="text-[9px] text-slate-500 block">Проверка</span>
                   </div>
                   <div>
@@ -1833,7 +1833,7 @@ export const AiArenaView: React.FC = () => {
                                   {deltaPct.toFixed(1)}%
                                 </span>
                               )}
-                              <span className="text-white font-bold">{pct}%</span>
+                              <span className="text-slate-900 font-bold">{pct}%</span>
                             </div>
                           </div>
                           <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
@@ -1900,7 +1900,7 @@ export const AiArenaView: React.FC = () => {
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-slate-400">Виртуальный субсчет:</span>
-                    <span className="text-white font-bold">${agent.virtualBalance.toFixed(2)} USDT</span>
+                    <span className="text-slate-900 font-bold">${agent.virtualBalance.toFixed(2)} USDT</span>
                   </div>
                   <div className="text-[11px] text-slate-400 truncate">
                     Пары: {(agent.allowedSymbols || ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']).join(' · ')}
@@ -1915,7 +1915,7 @@ export const AiArenaView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setEditingBotId(null)}
-                        className="text-slate-400 hover:text-white text-[11px]"
+                        className="text-slate-400 hover:text-slate-900 text-[11px]"
                       >
                         Свернуть
                       </button>
@@ -1963,7 +1963,7 @@ export const AiArenaView: React.FC = () => {
                               Math.max(0.12, Math.min(0.5, parseFloat(e.target.value) || 0.21))
                             )
                           }
-                          className="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1 text-white tabular-nums"
+                          className="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1 text-slate-900 tabular-nums"
                         />
                       </div>
 
@@ -1987,7 +1987,7 @@ export const AiArenaView: React.FC = () => {
                               Math.max(0.8, Math.min(2.8, parseFloat(e.target.value) || 1.45))
                             )
                           }
-                          className="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1 text-white tabular-nums"
+                          className="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1 text-slate-900 tabular-nums"
                         />
                       </div>
                     </div>
@@ -2013,7 +2013,7 @@ export const AiArenaView: React.FC = () => {
                               Math.max(1, Math.min(20, parseInt(e.target.value, 10) || 10))
                             )
                           }
-                          className="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1 text-white tabular-nums"
+                          className="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1 text-slate-900 tabular-nums"
                         />
                       </div>
 
@@ -2037,7 +2037,7 @@ export const AiArenaView: React.FC = () => {
                               Math.max(1.2, Math.min(4.0, parseFloat(e.target.value) || 1.8))
                             )
                           }
-                          className="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1 text-white tabular-nums"
+                          className="w-full bg-slate-900 border border-slate-800 rounded px-2.5 py-1 text-slate-900 tabular-nums"
                         />
                       </div>
                     </div>
@@ -2077,21 +2077,21 @@ export const AiArenaView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setSymbolPreset(agent.agentId, 'MAJORS')}
-                            className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 transition"
+                            className="text-[10px] text-slate-400 hover:text-slate-900 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 transition"
                           >
                             Мажоры
                           </button>
                           <button
                             type="button"
                             onClick={() => setSymbolPreset(agent.agentId, 'ALTS')}
-                            className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 transition"
+                            className="text-[10px] text-slate-400 hover:text-slate-900 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 transition"
                           >
                             Альты
                           </button>
                           <button
                             type="button"
                             onClick={() => setSymbolPreset(agent.agentId, 'MEMES')}
-                            className="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 transition"
+                            className="text-[10px] text-slate-400 hover:text-slate-900 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 transition"
                           >
                             Мемы
                           </button>
@@ -2124,7 +2124,7 @@ export const AiArenaView: React.FC = () => {
                         type="button"
                         disabled={savingBotId === agent.agentId}
                         onClick={() => handleSaveBotConfig(agent.agentId, agent.name)}
-                        className="flex-1 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold rounded-lg transition flex items-center justify-center gap-1.5"
+                        className="flex-1 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-100 font-bold rounded-lg transition flex items-center justify-center gap-1.5"
                       >
                         <Save className="w-3.5 h-3.5" />
                         <span>{savingBotId === agent.agentId ? 'Сохранение...' : 'Сохранить'}</span>
@@ -2178,7 +2178,7 @@ export const AiArenaView: React.FC = () => {
                       className={`px-2 py-0.5 rounded border transition whitespace-nowrap ${
                         comparePair[0] === agent.agentId
                           ? 'bg-cyan-950 text-cyan-300 border-cyan-500/60 font-bold'
-                          : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                          : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-900'
                       }`}
                     >
                       {comparePair[0] === agent.agentId ? 'Слот A ✓' : 'В слот A'}
@@ -2189,7 +2189,7 @@ export const AiArenaView: React.FC = () => {
                       className={`px-2 py-0.5 rounded border transition whitespace-nowrap ${
                         comparePair[1] === agent.agentId
                           ? 'bg-emerald-950 text-emerald-300 border-emerald-500/60 font-bold'
-                          : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                          : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-900'
                       }`}
                     >
                       {comparePair[1] === agent.agentId ? 'Слот B ✓' : 'В слот B'}
@@ -2224,7 +2224,7 @@ export const AiArenaView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handlePromote(agent.agentId)}
-                    className="w-full py-2 px-3 bg-amber-600/90 hover:bg-amber-500 text-slate-950 text-xs font-bold rounded-lg transition flex items-center justify-center gap-1.5 text-center"
+                    className="w-full py-2 px-3 bg-amber-600/90 hover:bg-amber-500 text-slate-100 text-xs font-bold rounded-lg transition flex items-center justify-center gap-1.5 text-center"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     <span>В LIVE (&ge;30 сделок, PF &ge;1.5)</span>
@@ -2259,8 +2259,8 @@ export const AiArenaView: React.FC = () => {
               onClick={() => setBottomTab('XAI')}
               className={`px-3 py-2 rounded-lg text-xs font-mono font-semibold transition flex items-center gap-1.5 text-left ${
                 bottomTab === 'XAI'
-                  ? 'bg-cyan-500 text-slate-950 font-bold'
-                  : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
+                  ? 'bg-cyan-500 text-slate-100 font-bold'
+                  : 'bg-slate-950 text-slate-400 hover:text-slate-900 border border-slate-800'
               }`}
             >
               <Activity className="w-3.5 h-3.5 shrink-0" />
@@ -2272,8 +2272,8 @@ export const AiArenaView: React.FC = () => {
               onClick={() => setBottomTab('LOGS')}
               className={`px-3 py-2 rounded-lg text-xs font-mono font-semibold transition flex items-center gap-1.5 text-left ${
                 bottomTab === 'LOGS'
-                  ? 'bg-cyan-500 text-slate-950 font-bold'
-                  : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
+                  ? 'bg-cyan-500 text-slate-100 font-bold'
+                  : 'bg-slate-950 text-slate-400 hover:text-slate-900 border border-slate-800'
               }`}
             >
               <TrendingUp className="w-3.5 h-3.5 shrink-0" />
@@ -2290,7 +2290,7 @@ export const AiArenaView: React.FC = () => {
                 className={`px-2.5 py-1 rounded transition whitespace-nowrap shrink-0 ${
                   selectedXaiBot === 'ALL'
                     ? 'bg-slate-800 text-cyan-300 font-bold border border-cyan-500/40'
-                    : 'text-slate-400 hover:text-white'
+                    : 'text-slate-400 hover:text-slate-900'
                 }`}
               >
                 Все боты
@@ -2303,7 +2303,7 @@ export const AiArenaView: React.FC = () => {
                   className={`px-2.5 py-1 rounded transition whitespace-nowrap shrink-0 ${
                     selectedXaiBot === a.agentId
                       ? 'bg-slate-800 text-cyan-300 font-bold border border-cyan-500/40'
-                      : 'text-slate-400 hover:text-white'
+                      : 'text-slate-400 hover:text-slate-900'
                   }`}
                 >
                   {a.name.split(' ')[0]}
@@ -2340,7 +2340,7 @@ export const AiArenaView: React.FC = () => {
                         >
                           {item.action === 'SKIP' ? 'ПРОПУСК СИГНАЛА' : `ВХОД ${item.action}`}
                         </span>
-                        <span className="text-white font-bold">{item.symbol}</span>
+                        <span className="text-slate-900 font-bold">{item.symbol}</span>
                         <span className="text-slate-500">·</span>
                         <span className="text-cyan-300 font-semibold">{item.botName}</span>
                         <span className="text-slate-500">·</span>
@@ -2373,7 +2373,7 @@ export const AiArenaView: React.FC = () => {
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px] bg-slate-900/70 p-2.5 rounded border border-slate-800/60">
                       <div>
                         <span className="text-slate-400 block text-[10px]">1. Стакан L2 OBI (25 ур.)</span>
-                        <span className="text-white font-semibold">
+                        <span className="text-slate-900 font-semibold">
                           OBI: {item.factors.obi >= 0 ? '+' : ''}
                           {item.factors.obi.toFixed(2)}
                         </span>
@@ -2385,7 +2385,7 @@ export const AiArenaView: React.FC = () => {
 
                       <div>
                         <span className="text-slate-400 block text-[10px]">2. Импульс RSI-14 / EMA</span>
-                        <span className="text-white font-semibold">
+                        <span className="text-slate-900 font-semibold">
                           RSI: {item.factors.rsi14.toFixed(1)} · EMA: {item.factors.emaTrendBps >= 0 ? '+' : ''}
                           {item.factors.emaTrendBps.toFixed(1)} bps
                         </span>
@@ -2397,7 +2397,7 @@ export const AiArenaView: React.FC = () => {
 
                       <div>
                         <span className="text-slate-400 block text-[10px]">3. Отклонение от VWAP</span>
-                        <span className="text-white font-semibold">
+                        <span className="text-slate-900 font-semibold">
                           VWAP: {item.factors.vwapDevPct >= 0 ? '+' : ''}
                           {item.factors.vwapDevPct.toFixed(2)}%
                         </span>
@@ -2409,7 +2409,7 @@ export const AiArenaView: React.FC = () => {
 
                       <div>
                         <span className="text-slate-400 block text-[10px]">4. Сентимент TG</span>
-                        <span className="text-white font-semibold">
+                        <span className="text-slate-900 font-semibold">
                           Sent: {item.factors.sentiment >= 0 ? '+' : ''}
                           {item.factors.sentiment.toFixed(2)}
                         </span>

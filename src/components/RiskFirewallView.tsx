@@ -90,7 +90,7 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base sm:text-lg font-extrabold text-white leading-snug">
+                <h2 className="text-base sm:text-lg font-extrabold text-slate-900 leading-snug">
                   Процедурный Риск-Файрвол (Risk Management Firewall)
                 </h2>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 whitespace-nowrap shrink-0">
@@ -239,8 +239,8 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
             </strong>
           </span>
           <span className="text-slate-400">
-            Виртуальных портфелей: <strong className="text-white">{health?.virtualPortfoliosCount ?? 6}</strong> · Событий риска:{' '}
-            <strong className="text-white">{health?.riskEventsCount ?? 0}</strong>
+            Виртуальных портфелей: <strong className="text-slate-900">{health?.virtualPortfoliosCount ?? 6}</strong> · Событий риска:{' '}
+            <strong className="text-slate-900">{health?.riskEventsCount ?? 0}</strong>
           </span>
         </div>
 
@@ -249,13 +249,13 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
             {orphanedSymbols.length > 0 && (
               <div>
                 ORPHANED позиции на OKX (входы по этим парам заблокированы до ручной сверки):{' '}
-                <strong className="text-white">{orphanedSymbols.join(', ')}</strong>
+                <strong className="text-slate-900">{orphanedSymbols.join(', ')}</strong>
               </div>
             )}
             {unverifiedProtectionSymbols.length > 0 && (
               <div className="text-rose-300">
                 Неподтверждённый SL на бирже (новые входы остановлены):{' '}
-                <strong className="text-white">{unverifiedProtectionSymbols.join(', ')}</strong>
+                <strong className="text-slate-900">{unverifiedProtectionSymbols.join(', ')}</strong>
               </div>
             )}
           </div>
@@ -304,7 +304,7 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
             <div className="w-8 h-8 rounded-lg bg-cyan-950 border border-cyan-500/30 text-cyan-400 flex items-center justify-center mb-3">
               <Percent className="w-4 h-4" />
             </div>
-            <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-1">
+            <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-1">
               1. Риск 1.5% на сделку
             </h3>
             <p className="text-[11px] text-slate-400 leading-relaxed">
@@ -322,7 +322,7 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
             <div className="w-8 h-8 rounded-lg bg-rose-950 border border-rose-500/30 text-rose-400 flex items-center justify-center mb-3">
               <TrendingDown className="w-4 h-4" />
             </div>
-            <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-1">
+            <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-1">
               2. Стоп-кран при -{maxDrawdownLimitPct.toFixed(1)}%
             </h3>
             <p className="text-[11px] text-slate-400 leading-relaxed">
@@ -340,7 +340,7 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
             <div className="w-8 h-8 rounded-lg bg-amber-950 border border-amber-500/30 text-amber-400 flex items-center justify-center mb-3">
               <Lock className="w-4 h-4" />
             </div>
-            <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-1">
+            <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-1">
               3. Изолированная маржа &le; 10x
             </h3>
             <p className="text-[11px] text-slate-400 leading-relaxed">
@@ -358,7 +358,7 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
             <div className="w-8 h-8 rounded-lg bg-purple-950 border border-purple-500/30 text-purple-400 flex items-center justify-center mb-3">
               <Flame className="w-4 h-4" />
             </div>
-            <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-1">
+            <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-1">
               4. Защита от фандинга
             </h3>
             <p className="text-[11px] text-slate-400 leading-relaxed">
@@ -376,7 +376,7 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
             <div className="w-8 h-8 rounded-lg bg-emerald-950 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mb-3">
               <ShieldCheck className="w-4 h-4" />
             </div>
-            <h3 className="text-xs font-bold text-white uppercase tracking-wider mb-1">
+            <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-1">
               5. Контроль спреда
             </h3>
             <p className="text-[11px] text-slate-400 leading-relaxed">
@@ -403,7 +403,7 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
               type="number"
               value={simCapital}
               onChange={(e) => setSimCapital(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-white"
+              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-900"
             />
           </div>
 
@@ -413,7 +413,7 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
               type="number"
               value={simEntry}
               onChange={(e) => setSimEntry(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-white"
+              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-900"
             />
           </div>
 
@@ -423,7 +423,7 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
               type="number"
               value={simSL}
               onChange={(e) => setSimSL(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-white"
+              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-900"
             />
           </div>
 
@@ -433,7 +433,7 @@ export const RiskFirewallView: React.FC<RiskFirewallViewProps> = ({
               type="number"
               value={simLeverage}
               onChange={(e) => setSimLeverage(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-white"
+              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-900"
             />
           </div>
         </div>

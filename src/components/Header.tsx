@@ -14,6 +14,7 @@ import {
   Bell,
   Moon,
   Pause,
+  LayoutDashboard,
 } from 'lucide-react';
 import { MetricTooltip } from './MetricTooltip.tsx';
 import type { SystemHealth, ExecutionMode, ExchangeId } from '../types.ts';
@@ -52,6 +53,12 @@ export const Header: React.FC<HeaderProps> = ({
   const walletBalance = (health?.capitalUsdt ?? 10) + (health?.totalRealizedPnlUsdt ?? 0.76);
 
   const tabs = [
+    {
+      id: 'dashboard',
+      label: 'Главная',
+      icon: LayoutDashboard,
+      hint: 'Баланс, статистика, открытые позиции, новости и решения дирижёра',
+    },
     {
       id: 'terminal',
       label: 'Терминал',
@@ -104,20 +111,20 @@ export const Header: React.FC<HeaderProps> = ({
 
   const exchangeBtn = (isActive: boolean) =>
     `px-2.5 py-1 rounded-md flex items-center gap-1.5 transition ${
-      isActive ? 'bg-white/[0.07] text-slate-50 font-semibold' : 'text-slate-400 hover:text-slate-200'
+      isActive ? 'bg-black/[0.07] text-slate-50 font-semibold' : 'text-slate-400 hover:text-slate-200'
     }`;
 
   return (
-    <header className="sticky top-0 z-50 w-full bg-[#0A0A09]/90 backdrop-blur-xl border-b border-white/[0.07]">
+    <header className="sticky top-0 z-50 w-full bg-slate-950/90 backdrop-blur-xl border-b border-slate-800]">
       <div className="max-w-[1600px] mx-auto px-3 sm:px-5">
         <div className="min-h-14 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           {/* Brand + exchange */}
           <div className="flex items-center gap-3 shrink-0">
-            <div className="w-8 h-8 rounded-lg border border-white/[0.1] bg-slate-900 flex items-center justify-center text-cyan-400">
+            <div className="w-8 h-8 rounded-lg border border-slate-800] bg-slate-900 flex items-center justify-center text-cyan-400">
               <Activity className="w-4 h-4" />
             </div>
             <span className="font-bold tracking-tight text-[15px] text-slate-50 whitespace-nowrap">ZimaTrade</span>
-            <div className="flex items-center bg-slate-900 p-0.5 rounded-lg border border-white/[0.08] text-[11px] font-mono">
+            <div className="flex items-center bg-slate-900 p-0.5 rounded-lg border border-slate-800] text-[11px] font-mono">
               <button
                 type="button"
                 onClick={() => onExchangeChange?.('BYBIT')}
@@ -135,7 +142,7 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <span>OKX</span>
                 {activeExchange === 'OKX' && (
-                  <span className="text-[9px] px-1 rounded bg-white/[0.08] text-slate-300 font-bold">
+                  <span className="text-[9px] px-1 rounded bg-black/[0.08] text-slate-300 font-bold">
                     {isOkxDemo ? 'DEMO' : 'REAL'}
                   </span>
                 )}
@@ -156,15 +163,15 @@ export const Header: React.FC<HeaderProps> = ({
                   ? 'Торговля через API OKX в режиме OKX Demo Trading (виртуальный суб-счёт на бирже OKX)'
                   : `Торговля реальными средствами через подключенный биржевой API (${activeExchange})`
               }
-              className={`px-3 py-1.5 rounded-full border border-white/[0.09] bg-slate-900/70 text-xs font-semibold text-slate-100 flex items-center gap-2 whitespace-nowrap transition ${
-                isKillSwitch ? 'opacity-40 cursor-not-allowed' : 'hover:border-white/[0.18]'
+              className={`px-3 py-1.5 rounded-full border border-slate-800] bg-slate-900/70 text-xs font-semibold text-slate-100 flex items-center gap-2 whitespace-nowrap transition ${
+                isKillSwitch ? 'opacity-40 cursor-not-allowed' : 'hover:border-slate-800]'
               }`}
             >
               <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isKillSwitch ? 'bg-slate-500' : 'bg-rose-400 animate-pulse'}`} />
               <span>{activeExchange === 'OKX' && isOkxDemo ? 'LIVE · OKX Demo' : 'Реальный LIVE'}</span>
             </button>
 
-            <div className="hidden lg:flex items-center gap-3 text-xs font-mono tabular-nums pl-3 border-l border-white/[0.07]">
+            <div className="hidden lg:flex items-center gap-3 text-xs font-mono tabular-nums pl-3 border-l border-slate-800]">
               <button
                 type="button"
                 onClick={() => onSelectTab('wallet')}
@@ -176,7 +183,7 @@ export const Header: React.FC<HeaderProps> = ({
                     ? `Рабочий лимит: $${health.capitalUsdt.toFixed(2)} USDT (на счёте OKX: $${health.okxAccountEquityUsdt.toFixed(2)} USDT)`
                     : 'Открыть баланс и кривую капитала'
                 }
-                className="flex items-baseline gap-1.5 text-slate-300 hover:text-white transition"
+                className="flex items-baseline gap-1.5 text-slate-300 hover:text-slate-900 transition"
               >
                 <span className="text-slate-500 font-sans">
                   {health?.mode === 'LIVE' && health?.tradingCapitalCapUsdt ? 'Лимит' : 'Баланс'}
@@ -208,7 +215,7 @@ export const Header: React.FC<HeaderProps> = ({
                   type="button"
                   onClick={() => onSelectTab('settings')}
                   title={`${health.sessionProfile.sessionLabel} · Риск ×${health.sessionProfile.riskMultiplier.toFixed(2)} · Спред ≤ ${health.sessionProfile.maxSpreadBpsLimit.toFixed(1)} bps`}
-                  className="flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/[0.05] text-slate-300 border border-white/[0.09] hover:bg-white/[0.1] transition"
+                  className="flex items-center gap-1 text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/[0.05] text-slate-300 border border-slate-800] hover:bg-black/[0.1] transition"
                 >
                   <Moon className="w-3 h-3" />×{health.sessionProfile.riskMultiplier}
                 </button>
@@ -229,7 +236,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={onOpenNotifications}
-              className="relative p-2 rounded-lg border border-white/[0.09] bg-transparent hover:bg-white/[0.05] text-slate-400 hover:text-slate-100 transition"
+              className="relative p-2 rounded-lg border border-slate-800] bg-transparent hover:bg-black/[0.05] text-slate-400 hover:text-slate-100 transition"
               title={
                 unreadNotificationsCount > 0
                   ? `Центр уведомлений: ${unreadNotificationsCount} новых`
@@ -238,7 +245,7 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Bell className="w-4 h-4" />
               {unreadNotificationsCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-cyan-400 text-slate-950 font-mono font-bold text-[9px]">
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-cyan-400 text-slate-100 font-mono font-bold text-[9px]">
                   {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
                 </span>
               )}
@@ -248,7 +255,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onOpenAuthSettings}
-                className="p-2 sm:px-2.5 rounded-lg border border-white/[0.09] bg-transparent hover:bg-white/[0.05] text-slate-300 text-xs font-medium transition flex items-center gap-1.5"
+                className="p-2 sm:px-2.5 rounded-lg border border-slate-800] bg-transparent hover:bg-black/[0.05] text-slate-300 text-xs font-medium transition flex items-center gap-1.5"
                 title="Безопасность, смена пароля/PIN-кода и блокировка терминала"
               >
                 <Lock className="w-3.5 h-3.5 text-slate-400" />
@@ -270,7 +277,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onKillSwitchTrigger}
-                className="px-2.5 py-2 rounded-lg border border-white/[0.09] bg-transparent hover:border-rose-500/40 hover:bg-rose-500/10 text-slate-300 hover:text-rose-300 text-xs font-medium transition flex items-center gap-1.5"
+                className="px-2.5 py-2 rounded-lg border border-slate-800] bg-transparent hover:border-rose-500/40 hover:bg-rose-500/10 text-slate-300 hover:text-rose-300 text-xs font-medium transition flex items-center gap-1.5"
                 title="Экстренно закрыть все сделки и поставить ботов на паузу"
               >
                 <Power className="w-3.5 h-3.5 text-rose-400" />

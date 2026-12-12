@@ -1,6 +1,7 @@
 import React, { useState, useEffect, Suspense, lazy, useCallback } from 'react';
 import { Header } from './components/Header.tsx';
 import { L2Terminal } from './components/L2Terminal.tsx';
+import { DashboardView } from './components/DashboardView.tsx';
 import { NotificationCenter } from './components/NotificationCenter.tsx';
 import {
   AuthLoginScreen,
@@ -35,7 +36,7 @@ const WalletPortfolioView = lazy(() =>
 const AUTH_STORAGE_KEY = 'zima_auth_token';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<string>('terminal');
+  const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [health, setHealth] = useState<SystemHealth>(DEFAULT_SYSTEM_HEALTH);
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] = useState<boolean>(false);
   const [unreadNotifCount, setUnreadNotifCount] = useState<number>(0);
@@ -228,7 +229,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen w-full max-w-[100vw] overflow-x-hidden bg-[#0A0A09] text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-slate-950">
+    <div className="min-h-screen w-full max-w-[100vw] overflow-x-hidden bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-cyan-500 selection:text-slate-100">
       <Header
         health={health}
         onModeChange={handleModeChange}
@@ -262,7 +263,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setModeSwitchError(null)}
-                  className="px-2 py-1 text-slate-400 hover:text-white transition"
+                  className="px-2 py-1 text-slate-400 hover:text-slate-900 transition"
                 >
                   Закрыть
                 </button>
@@ -270,6 +271,13 @@ export default function App() {
             </div>
           </div>
         )}
+        {activeTab === 'dashboard' && (
+          <DashboardView
+            mode={health?.mode ?? 'LIVE'}
+            okxDemoTrading={health?.okxDemoTrading !== false}
+          />
+        )}
+
         {activeTab === 'terminal' && (
           <L2Terminal
             mode={health?.mode ?? 'LIVE'}
@@ -340,7 +348,7 @@ export default function App() {
       />
 
       {/* Minimalist Footer */}
-      <footer className="border-t border-white/[0.06] bg-[#0A0A09] px-4 py-3 text-slate-500 text-xs">
+      <footer className="border-t border-slate-800] bg-slate-950 px-4 py-3 text-slate-500 text-xs">
         <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="text-slate-400 font-medium">ZimaTrade</span>

@@ -17,12 +17,12 @@ export const TopologyView: React.FC<TopologyViewProps> = ({ health }) => {
       {/* Overview Banner */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 text-slate-950 flex items-center justify-center font-bold">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 text-slate-100 flex items-center justify-center font-bold">
             <Server className="w-6 h-6" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-extrabold text-white">Топология контуров и шлюзов OKX V5</h2>
+              <h2 className="text-base font-extrabold text-slate-900">Топология контуров и шлюзов OKX V5</h2>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-500/30 whitespace-nowrap shrink-0">
                 TS SINGLE OWNER · PYTHON SHADOW
               </span>
@@ -53,7 +53,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({ health }) => {
                 <Server className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="font-bold text-sm text-white">Node A: TypeScript LIVE Execution Owner (Cloud.ru 24/7)</h3>
+                <h3 className="font-bold text-sm text-slate-900">Node A: TypeScript LIVE Execution Owner (Cloud.ru 24/7)</h3>
                 <span className="text-[10px] font-mono text-cyan-400">
                   OKX V5 Strict · Virtual Portfolios · Global Risk Manager
                 </span>
@@ -98,7 +98,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({ health }) => {
                 <Cpu className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="font-bold text-sm text-white">Node B: Изолированный Python Shadow & ML-контур</h3>
+                <h3 className="font-bold text-sm text-slate-900">Node B: Изолированный Python Shadow & ML-контур</h3>
                 <span className="text-[10px] font-mono text-purple-400">SHADOW_LEARNING_ONLY=True · LIVE=Blocked</span>
               </div>
             </div>
@@ -141,7 +141,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({ health }) => {
                 <Database className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="font-bold text-sm text-white">Портфельный леджер и журнал исполнения</h3>
+                <h3 className="font-bold text-sm text-slate-900">Портфельный леджер и журнал исполнения</h3>
                 <span className="text-[10px] font-mono text-cyan-400">Локальное WAL-хранилище</span>
               </div>
             </div>
@@ -175,7 +175,7 @@ export const TopologyView: React.FC<TopologyViewProps> = ({ health }) => {
                 <Shield className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="font-bold text-sm text-white">Внешний шлюз Cloudflare & Watchdog</h3>
+                <h3 className="font-bold text-sm text-slate-900">Внешний шлюз Cloudflare & Watchdog</h3>
                 <span className="text-[10px] font-mono text-rose-400">Geo-Proxy & Мониторинг</span>
               </div>
             </div>

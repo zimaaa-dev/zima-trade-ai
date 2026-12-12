@@ -395,7 +395,7 @@ export const UpdatesManagerView: React.FC = () => {
           </div>
           <button
             onClick={() => setNotification(null)}
-            className="text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-900 border border-slate-800"
+            className="text-slate-400 hover:text-slate-900 px-2 py-0.5 rounded bg-slate-900 border border-slate-800"
           >
             Закрыть
           </button>
@@ -405,14 +405,14 @@ export const UpdatesManagerView: React.FC = () => {
       {/* ========================================================================== */}
       {/* PRIMARY CARD: LIVE GITHUB REPOSITORY SYNC & 1-CLICK UPDATE CENTER          */}
       {/* ========================================================================== */}
-      <div className="bg-gradient-to-br from-[#0A0A09] via-[#121210] to-[#0A0A09] border border-cyan-500/30 rounded-2xl p-5 sm:p-6 shadow-2xl relative overflow-hidden">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
+      <div className="bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 border border-cyan-500/30 rounded-2xl p-5 sm:p-6 shadow-2xl relative overflow-hidden">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800] pb-5">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-400/40 text-cyan-400 flex items-center justify-center font-bold">
                 <GitBranch className="w-5 h-5 text-cyan-400" />
               </div>
-              <h1 className="text-lg sm:text-xl font-black text-white tracking-wide">
+              <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-wide">
                 Обновление системы через GitHub (Live Git Sync)
               </h1>
               <span
@@ -445,12 +445,12 @@ export const UpdatesManagerView: React.FC = () => {
               </a>
               <span>•</span>
               <span className="font-mono">
-                Ветка: <strong className="text-white">{git?.branch || 'main'}</strong>
+                Ветка: <strong className="text-slate-900">{git?.branch || 'main'}</strong>
               </span>
               <span>•</span>
               <span className="font-mono">
                 Текущий коммит:{' '}
-                <code className="px-1.5 py-0.5 rounded bg-slate-900 text-cyan-300 border border-white/10">
+                <code className="px-1.5 py-0.5 rounded bg-slate-900 text-cyan-300 border border-slate-800">
                   {git?.currentCommit?.hash || '8016bf8'}
                 </code>
               </span>
@@ -463,7 +463,7 @@ export const UpdatesManagerView: React.FC = () => {
               type="button"
               onClick={handleGitCheck}
               disabled={isCheckingGit || isPullingGit}
-              className="px-3.5 py-2 bg-slate-800/90 hover:bg-slate-700 text-slate-200 font-semibold text-xs rounded-xl border border-white/10 transition flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2 bg-slate-800/90 hover:bg-slate-700 text-slate-200 font-semibold text-xs rounded-xl border border-slate-800 transition flex items-center gap-1.5 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${isCheckingGit ? 'animate-spin' : ''}`} />
               <span>{isCheckingGit ? 'Проверка GitHub...' : 'Проверить коммиты (Fetch)'}</span>
@@ -473,7 +473,7 @@ export const UpdatesManagerView: React.FC = () => {
               type="button"
               onClick={handleGitPull}
               disabled={isPullingGit}
-              className="px-4 py-2 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-black text-xs rounded-xl transition shadow-lg shadow-cyan-500/25 flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-100 font-black text-xs rounded-xl transition shadow-lg shadow-cyan-500/25 flex items-center gap-1.5 cursor-pointer"
             >
               <DownloadCloud className={`w-4 h-4 ${isPullingGit ? 'animate-bounce' : ''}`} />
               <span>{isPullingGit ? 'Загрузка из GitHub...' : 'Обновить из GitHub (git pull)'}</span>
@@ -509,7 +509,7 @@ export const UpdatesManagerView: React.FC = () => {
               </span>
             </div>
 
-            <div className="bg-slate-950/90 border border-white/[0.07] rounded-xl divide-y divide-slate-800/70 max-h-[290px] overflow-y-auto scrollbar-thin font-mono text-xs">
+            <div className="bg-slate-950/90 border border-slate-800] rounded-xl divide-y divide-slate-800/70 max-h-[290px] overflow-y-auto scrollbar-thin font-mono text-xs">
               {git?.recentCommits && git.recentCommits.length > 0 ? (
                 git.recentCommits.map((c, idx) => {
                   const isHead = idx === 0 || c.hash === git.currentCommit?.hash;
@@ -574,9 +574,9 @@ export const UpdatesManagerView: React.FC = () => {
 
           {/* Right 5 cols: Commit & Push to GitHub + Terminal Output */}
           <div className="lg:col-span-5 flex flex-col justify-between space-y-4">
-            <div className="bg-slate-950/90 border border-white/[0.07] rounded-xl p-4 space-y-3">
+            <div className="bg-slate-950/90 border border-slate-800] rounded-xl p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
                   <UploadCloud className="w-4 h-4 text-emerald-400" />
                   Выгрузить изменения на GitHub (git push)
                 </span>
@@ -601,12 +601,12 @@ export const UpdatesManagerView: React.FC = () => {
                   value={commitMessage}
                   onChange={(e) => setCommitMessage(e.target.value)}
                   placeholder="Описание коммита (напр., Обновлены веса стратегий и параметры риска)..."
-                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500/60 font-mono"
+                  className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-cyan-500/60 font-mono"
                 />
                 <button
                   type="submit"
                   disabled={isPushingGit}
-                  className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-slate-950 font-black text-xs rounded-xl transition flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-600/20 cursor-pointer"
+                  className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-slate-100 font-black text-xs rounded-xl transition flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-600/20 cursor-pointer"
                 >
                   <UploadCloud className="w-4 h-4" />
                   <span>
@@ -688,7 +688,7 @@ export const UpdatesManagerView: React.FC = () => {
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <DownloadCloud className="w-5 h-5 text-cyan-400" />
-                <h3 className="font-extrabold text-sm text-white uppercase tracking-wider">
+                <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wider">
                   Релизные пакеты ядра (OTA Hot-Reload)
                 </h3>
               </div>
@@ -709,7 +709,7 @@ export const UpdatesManagerView: React.FC = () => {
                       <div className="flex items-start justify-between">
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="text-base font-black text-white">{pkg.version}</span>
+                            <span className="text-base font-black text-slate-900">{pkg.version}</span>
                             <span className="text-[10px] px-2 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-500/30">
                               {pkg.channel}
                             </span>
@@ -726,7 +726,7 @@ export const UpdatesManagerView: React.FC = () => {
                           <button
                             onClick={() => handleApplyUpdate(pkg.version)}
                             disabled={isUpdating}
-                            className="px-3.5 py-1.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-slate-950 font-black text-xs rounded-lg transition shadow-md shadow-cyan-600/30 flex items-center gap-1.5"
+                            className="px-3.5 py-1.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-slate-100 font-black text-xs rounded-lg transition shadow-md shadow-cyan-600/30 flex items-center gap-1.5"
                           >
                             <Zap className="w-3.5 h-3.5" />
                             <span>{isUpdating ? 'Обновление...' : 'Установить Hot-Reload'}</span>
@@ -825,7 +825,7 @@ export const UpdatesManagerView: React.FC = () => {
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <Cpu className="w-5 h-5 text-purple-400" />
-                <h3 className="font-extrabold text-sm text-white uppercase tracking-wider">
+                <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wider">
                   Карантин весов стратегий (Внешний узел калибровки)
                 </h3>
               </div>
@@ -849,7 +849,7 @@ export const UpdatesManagerView: React.FC = () => {
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-white text-xs">{w.modelId}</span>
+                        <span className="font-bold text-slate-900 text-xs">{w.modelId}</span>
                         <span className="text-[10px] px-1.5 py-0.2 rounded bg-purple-950 text-purple-300 border border-purple-800">
                           {w.sizeMb} МБ
                         </span>
@@ -892,7 +892,7 @@ export const UpdatesManagerView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4 border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
             <RotateCcw className="w-5 h-5 text-amber-400" />
-            <h3 className="font-extrabold text-sm text-white uppercase tracking-wider">
+            <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wider">
               Снапшоты состояния и мгновенный откат (Rollback Checkpoints)
             </h3>
           </div>
@@ -922,7 +922,7 @@ export const UpdatesManagerView: React.FC = () => {
               {status?.backups.map((b) => (
                 <tr key={b.id} className="hover:bg-slate-800/30">
                   <td className="py-3 px-3">
-                    <div className="font-bold text-white flex items-center gap-1.5">
+                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
                       <span>{b.id}</span>
                       {b.isStableCheckpoint && (
                         <span className="text-[9px] px-1 py-0.2 rounded bg-amber-950 text-amber-400 border border-amber-500/30">
@@ -955,7 +955,7 @@ export const UpdatesManagerView: React.FC = () => {
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5">
         <div className="flex items-center gap-2 mb-4 border-b border-slate-800 pb-3">
           <Terminal className="w-5 h-5 text-emerald-400" />
-          <h3 className="font-extrabold text-sm text-white uppercase tracking-wider">
+          <h3 className="font-extrabold text-sm text-slate-900 uppercase tracking-wider">
             Инструменты планового технического обслуживания ядра
           </h3>
         </div>
@@ -966,7 +966,7 @@ export const UpdatesManagerView: React.FC = () => {
             <div>
               <div className="flex items-center gap-2 mb-1.5">
                 <Database className="w-4 h-4 text-cyan-400" />
-                <span className="font-bold text-white text-xs">Сброс кэша базы данных WAL</span>
+                <span className="font-bold text-slate-900 text-xs">Сброс кэша базы данных WAL</span>
               </div>
               <p className="text-[11px] text-slate-400 leading-relaxed">
                 Выполняет атомарный сброс состояния (<code className="text-cyan-300">runtime_state.json</code>), фиксируя все сделки, историю кошелька и веса ИИ на диске.
@@ -985,7 +985,7 @@ export const UpdatesManagerView: React.FC = () => {
             <div>
               <div className="flex items-center gap-2 mb-1.5">
                 <Clock className="w-4 h-4 text-emerald-400" />
-                <span className="font-bold text-white text-xs">Калибровка времени биржи (NTP)</span>
+                <span className="font-bold text-slate-900 text-xs">Калибровка времени биржи (NTP)</span>
               </div>
               <p className="text-[11px] text-slate-400 leading-relaxed">
                 Запрашивает <code className="text-emerald-300">/v5/market/time</code> Bybit и корректирует delta_ms дрейфа времени, предотвращая ошибку 10002 (Request timestamp expired).
@@ -1004,7 +1004,7 @@ export const UpdatesManagerView: React.FC = () => {
             <div>
               <div className="flex items-center gap-2 mb-1.5">
                 <HardDrive className="w-4 h-4 text-amber-400" />
-                <span className="font-bold text-white text-xs">Ротация Parquet (10 ГБ Лимит)</span>
+                <span className="font-bold text-slate-900 text-xs">Ротация Parquet (10 ГБ Лимит)</span>
               </div>
               <p className="text-[11px] text-slate-400 leading-relaxed">
                 Освобождает локальный SSD, упаковывая старые срезы стаканов и логов по правилу FIFO с сохранением в объектное хранилище.

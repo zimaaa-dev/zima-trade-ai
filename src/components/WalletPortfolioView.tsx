@@ -587,7 +587,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
             <Wallet className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-base font-bold text-white tracking-wide">
+            <h1 className="text-base font-bold text-slate-900 tracking-wide">
               Институциональный Кошелек, Кривая Капитала и История Сделок
             </h1>
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 mt-0.5 font-mono">
@@ -650,7 +650,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
             <span className="text-[11px] text-slate-400 block mt-0.5">
               Баланс кошелька + текущая прибыль открытых сделок
             </span>
-            <div className="text-2xl font-bold text-white font-mono tabular-nums mt-1.5">
+            <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
               ${totalEquity.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               <span className="text-xs text-slate-400 font-normal ml-1.5">USDT</span>
             </div>
@@ -739,7 +739,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
             <span className="text-[11px] text-slate-400 block mt-0.5">
               Доля сделок, закрытых в плюс (+Победы / -Убытки)
             </span>
-            <div className="text-2xl font-bold text-white font-mono tabular-nums mt-1.5">
+            <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums mt-1.5">
               {winRate.toFixed(1)}%
               <span className="text-xs text-slate-400 font-normal ml-2">
                 ({summary?.winningTradesCount ?? 4} в плюс / {summary?.losingTradesCount ?? 1} в минус)
@@ -787,7 +787,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="text-sm font-bold text-white tracking-wide">
+                <h2 className="text-sm font-bold text-slate-900 tracking-wide">
                   Мониторинг лимитов Риск-Файрвола и Система уведомлений (Real-Time)
                 </h2>
                 <span
@@ -880,7 +880,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                     </span>
                   </div>
                   <div className="flex items-baseline justify-between mt-1.5 font-mono tabular-nums">
-                    <span className="text-lg font-bold text-white">
+                    <span className="text-lg font-bold text-slate-900">
                       -{ddPct.toFixed(2)}%
                     </span>
                     <span className="text-xs text-slate-400">
@@ -938,7 +938,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                     </span>
                   </div>
                   <div className="flex items-baseline justify-between mt-1.5 font-mono tabular-nums">
-                    <span className="text-lg font-bold text-white">
+                    <span className="text-lg font-bold text-slate-900">
                       {maxSpread.toFixed(1)} bps{' '}
                       <span className="text-xs text-cyan-300 font-normal">({maxSym})</span>
                     </span>
@@ -1011,7 +1011,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                     </span>
                   </div>
                   <div className="flex items-baseline justify-between mt-1.5 font-mono tabular-nums">
-                    <span className="text-lg font-bold text-white">{usedPct.toFixed(1)}%</span>
+                    <span className="text-lg font-bold text-slate-900">{usedPct.toFixed(1)}%</span>
                     <span className="text-xs text-slate-400">
                       Барьер: <strong className="text-rose-400">{limitPct.toFixed(0)}%</strong> (пред. {warnPct.toFixed(0)}%)
                     </span>
@@ -1059,7 +1059,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                     </span>
                   </div>
                   <div className="flex items-baseline justify-between mt-1.5 font-mono tabular-nums">
-                    <span className="text-lg font-bold text-white">
+                    <span className="text-lg font-bold text-slate-900">
                       {mins >= 60 ? `${Math.floor(mins / 60)}ч ${mins % 60}м` : `${mins} мин`}
                     </span>
                     <span className="text-xs text-slate-400">
@@ -1123,7 +1123,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setDismissedAlertIds([])}
-                  className="px-2.5 py-1 rounded border border-slate-700 bg-slate-800 text-slate-300 hover:text-white text-[11px] transition whitespace-nowrap shrink-0"
+                  className="px-2.5 py-1 rounded border border-slate-700 bg-slate-800 text-slate-300 hover:text-slate-900 text-[11px] transition whitespace-nowrap shrink-0"
                 >
                   Вернуть скрытые ({dismissedAlertIds.length})
                 </button>
@@ -1204,7 +1204,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                             Лимит: <strong className="text-slate-200">{item.limitValue}</strong>
                           </span>
                           <span>
-                            Близость к порогу: <strong className="text-white">{item.proximityPct}%</strong>
+                            Близость к порогу: <strong className="text-slate-900">{item.proximityPct}%</strong>
                           </span>
                           <span>{new Date(item.timestamp).toLocaleTimeString()}</span>
                         </div>
@@ -1215,7 +1215,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                       type="button"
                       title="Скрыть уведомление"
                       onClick={() => setDismissedAlertIds((prev) => [...prev, item.id])}
-                      className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded transition shrink-0"
+                      className="p-1 text-slate-400 hover:text-slate-900 hover:bg-slate-800 rounded transition shrink-0"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -1235,7 +1235,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800 pb-3.5">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-bold text-white">
+              <h3 className="text-sm font-bold text-slate-900">
                 Виртуальные портфели (1 аккаунт OKX → 6 независимых долей)
               </h3>
               <span
@@ -1273,7 +1273,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
               type="button"
               disabled={savingAllocations}
               onClick={handleSavePortfolioAllocations}
-              className="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-bold transition whitespace-nowrap shrink-0"
+              className="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-100 font-bold transition whitespace-nowrap shrink-0"
             >
               {savingAllocations ? 'Сохранение...' : 'Сохранить доли'}
             </button>
@@ -1313,7 +1313,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                 return (
                   <tr key={vp.id} className="hover:bg-slate-800/30 transition-colors">
                     <td className="py-2 px-3">
-                      <div className="font-bold text-white">{vp.label}</div>
+                      <div className="font-bold text-slate-900">{vp.label}</div>
                       <div className="text-[10px] text-slate-400">
                         {vp.strategyFamily} · {vp.isTradingEnabled ? 'Активен' : 'Резерв'}
                       </div>
@@ -1431,7 +1431,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-white truncate">{agent.name}</span>
+                        <span className="font-bold text-slate-900 truncate">{agent.name}</span>
                         <span className={`text-[11px] flex-shrink-0 ${isBotEnabled ? 'text-emerald-400' : 'text-amber-400'}`}>
                           {isBotEnabled ? 'АКТИВЕН' : 'ПАУЗА'}
                         </span>
@@ -1444,7 +1444,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                     <div className="mt-3 pt-2 border-t border-slate-800/80 space-y-1 tabular-nums w-full">
                       <div className="flex items-center justify-between">
                         <span className="text-slate-400">Вирт. субсчет:</span>
-                        <span className="text-white font-semibold">${agent.virtualBalance.toFixed(2)}</span>
+                        <span className="text-slate-900 font-semibold">${agent.virtualBalance.toFixed(2)}</span>
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="text-slate-400">Чистый PnL ({botTrades.length} сд.):</span>
@@ -1491,13 +1491,13 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                     max="1000000"
                     value={customDeposit}
                     onChange={(e) => setCustomDeposit(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-white tabular-nums focus:outline-none focus:border-cyan-500"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-slate-900 tabular-nums focus:outline-none focus:border-cyan-500"
                   />
                   <button
                     type="button"
                     disabled={isAdjusting}
                     onClick={() => handleAdjustBalance('DEPOSIT')}
-                    className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold rounded-lg transition flex items-center gap-1 flex-shrink-0"
+                    className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-slate-100 font-bold rounded-lg transition flex items-center gap-1 flex-shrink-0"
                   >
                     <PlusCircle className="w-3.5 h-3.5" />
                     <span>Пополнить</span>
@@ -1565,8 +1565,8 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
               onClick={() => setActiveSubTab('trades')}
               className={`px-3.5 py-1.5 rounded-md text-xs font-mono font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeSubTab === 'trades'
-                  ? 'bg-slate-800 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-slate-800 text-slate-900 shadow-sm'
+                  : 'text-slate-400 hover:text-slate-900'
               }`}
             >
               <History className="w-3.5 h-3.5 text-cyan-400" />
@@ -1578,8 +1578,8 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
               onClick={() => setActiveSubTab('ledger')}
               className={`px-3.5 py-1.5 rounded-md text-xs font-mono font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeSubTab === 'ledger'
-                  ? 'bg-slate-800 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-slate-800 text-slate-900 shadow-sm'
+                  : 'text-slate-400 hover:text-slate-900'
               }`}
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
@@ -1591,8 +1591,8 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
               onClick={() => setActiveSubTab('open')}
               className={`px-3.5 py-1.5 rounded-md text-xs font-mono font-semibold transition flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                 activeSubTab === 'open'
-                  ? 'bg-slate-800 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-white'
+                  ? 'bg-slate-800 text-slate-900 shadow-sm'
+                  : 'text-slate-400 hover:text-slate-900'
               }`}
             >
               <Layers className="w-3.5 h-3.5 text-amber-400" />
@@ -1612,7 +1612,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                   placeholder="Тикер или бот..."
                   value={symbolQuery}
                   onChange={(e) => setSymbolQuery(e.target.value)}
-                  className="bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-3 py-1 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 w-40"
+                  className="bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-3 py-1 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-cyan-500 w-40"
                 />
               </div>
 
@@ -1688,7 +1688,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3 text-xs font-mono">
               <div className="bg-slate-950/80 border border-slate-800/80 rounded-lg px-3 py-2">
                 <div className="text-[10px] text-slate-400">Сделок в выборке</div>
-                <div className="text-white font-bold text-sm mt-0.5">
+                <div className="text-slate-900 font-bold text-sm mt-0.5">
                   {filteredTrades.length} <span className="text-xs font-normal text-slate-500">из {closedTrades.length}</span>
                 </div>
               </div>
@@ -1762,7 +1762,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                             <div className="text-[10px] text-slate-500">Длит.: {durationLabel}</div>
                           </td>
                           <td className="py-2.5 px-3">
-                            <div className="font-bold text-white">{trade.symbol}</div>
+                            <div className="font-bold text-slate-900">{trade.symbol}</div>
                             <div className="text-[10px] text-slate-400">
                               {'LIVE · OKX'}
                             </div>
@@ -1776,7 +1776,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                           <td className="py-2.5 px-3 text-slate-200">{trade.qty}</td>
                           <td className="py-2.5 px-3 text-slate-200">
                             ${trade.entryPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} →{' '}
-                            <span className="text-white font-semibold">
+                            <span className="text-slate-900 font-semibold">
                               ${trade.exitPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}
                             </span>
                           </td>
@@ -1829,8 +1829,8 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                       }}
                       className={`px-2 py-0.5 rounded text-xs transition ${
                         pageSize === size
-                          ? 'bg-slate-800 text-white font-bold border border-slate-700'
-                          : 'bg-slate-950 hover:text-white text-slate-400 border border-slate-800/60'
+                          ? 'bg-slate-800 text-slate-900 font-bold border border-slate-700'
+                          : 'bg-slate-950 hover:text-slate-900 text-slate-400 border border-slate-800/60'
                       }`}
                     >
                       {size === 'ALL' ? 'Все' : size}
@@ -1847,19 +1847,19 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                       type="button"
                       disabled={currentPage <= 1}
                       onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                      className="p-1 rounded bg-slate-950 border border-slate-800 text-slate-300 disabled:opacity-40 hover:text-white transition"
+                      className="p-1 rounded bg-slate-950 border border-slate-800 text-slate-300 disabled:opacity-40 hover:text-slate-900 transition"
                       aria-label="Предыдущая страница"
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </button>
                     <span>
-                      Стр. <strong className="text-white">{currentPage}</strong> из {totalPages}
+                      Стр. <strong className="text-slate-900">{currentPage}</strong> из {totalPages}
                     </span>
                     <button
                       type="button"
                       disabled={currentPage >= totalPages}
                       onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                      className="p-1 rounded bg-slate-950 border border-slate-800 text-slate-300 disabled:opacity-40 hover:text-white transition"
+                      className="p-1 rounded bg-slate-950 border border-slate-800 text-slate-300 disabled:opacity-40 hover:text-slate-900 transition"
                       aria-label="Следующая страница"
                     >
                       <ChevronRight className="w-4 h-4" />
@@ -1900,12 +1900,12 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                           ? 'Операция с капиталом'
                           : item.type}
                       </td>
-                      <td className="py-2.5 px-3 font-bold text-white">{item.symbol || 'USDT'}</td>
+                      <td className="py-2.5 px-3 font-bold text-slate-900">{item.symbol || 'USDT'}</td>
                       <td className="py-2.5 px-3 text-slate-300">{item.description}</td>
                       <td className={`py-2.5 px-3 text-right font-bold ${isPos ? 'text-emerald-400' : 'text-rose-400'}`}>
                         {isPos ? '+' : ''}${item.amountUsdt.toFixed(2)}
                       </td>
-                      <td className="py-2.5 px-3 text-right text-white font-semibold">
+                      <td className="py-2.5 px-3 text-right text-slate-900 font-semibold">
                         ${item.balanceAfterUsdt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
                     </tr>
@@ -1934,7 +1934,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400 mb-2 px-1">
                 <span>
-                  Открыто позиций в работе: <strong className="text-white">{activePositions.length}</strong>
+                  Открыто позиций в работе: <strong className="text-slate-900">{activePositions.length}</strong>
                 </span>
                 {activePositions.length > 0 && (
                   <button
@@ -2012,7 +2012,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                         return (
                           <tr key={pos.id} className="hover:bg-slate-800/30">
                             <td className="py-2.5 px-3">
-                              <div className="font-bold text-white">{pos.symbol}</div>
+                              <div className="font-bold text-slate-900">{pos.symbol}</div>
                               <span
                                 title={venue.detailText}
                                 className={`inline-block mt-0.5 px-1.5 py-0.2 rounded border text-[9px] font-bold tracking-wide ${venueClass}`}
@@ -2028,7 +2028,7 @@ export const WalletPortfolioView: React.FC<WalletPortfolioViewProps> = ({
                             </td>
                             <td className="py-2.5 px-3 text-slate-200">{pos.qty}</td>
                             <td className="py-2.5 px-3 text-slate-300">${pos.entryVwap.toFixed(2)}</td>
-                            <td className="py-2.5 px-3 text-white font-semibold">${pos.currentPrice.toFixed(2)}</td>
+                            <td className="py-2.5 px-3 text-slate-900 font-semibold">${pos.currentPrice.toFixed(2)}</td>
                             <td className="py-2.5 px-3 text-slate-400">
                               SL: ${pos.slPrice.toFixed(1)} · TP: ${pos.tpGrid?.[0]?.price?.toFixed(1) || '—'}
                             </td>
