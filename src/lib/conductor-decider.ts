@@ -46,6 +46,7 @@ export interface ConductorMarketContextInput {
   allowedDirectionMode?: string | null;
   blockedSymbols?: string[];
   policyAdvisories?: string[]; // deterministic policy vetoes demoted to advice for the conductor
+  orderFlowAdvisories?: string[]; // public flow slices (liquidations/taker flow/OI/smartmoney), advisory only
   marketNewsScore?: number | null;
   strongestNews?: ConductorNewsItemInput[];
   openPositionsCount: number;
@@ -107,6 +108,9 @@ export function buildConductorDecisionPrompt(input: {
     (m.policyAdvisories && m.policyAdvisories.length > 0)
       ? `ПРЕДУПРЕЖДЕНИЯ детерминированных фильтров по этому кандидату (учти при решении, но решение — за тобой): ${m.policyAdvisories.join('; ')}`
       : 'предупреждений детерминированных фильтров по кандидату нет',
+    (m.orderFlowAdvisories && m.orderFlowAdvisories.length > 0)
+      ? `ПОТОК И КОНСЕНСУС (публичные данные OKX по кандидату, справочно): ${m.orderFlowAdvisories.join('; ')}`
+      : 'потоковых данных по кандидату нет',
     `открыто позиций: ${m.openPositionsCount} (лимит ${m.maxConcurrentPositions ?? '?'})`,
     `новостной скор рынка=${m.marketNewsScore ?? '?'}`,
     '',
@@ -282,6 +286,7 @@ export interface ConductorJournalEntry {
   bestPnlPct: number;
   worstPnlPct: number;
   policyAdvisory?: string;
+  orderFlowAdvisory?: string; // joined order-flow/smartmoney slices the conductor saw (traceability)
 }
 
 export const CONDUCTOR_PAPER_TTL_MS = 24 * 60 * 60 * 1000;

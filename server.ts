@@ -349,6 +349,10 @@ import {
   type ConductorMarketContextInput,
 } from './src/lib/conductor-decider.ts';
 import {
+  buildOrderFlowAdvisories,
+  parseSmartMoneyOverview,
+} from './src/lib/order-flow-context.ts';
+import {
   DEFAULT_OKX_SWAP_INSTRUMENTS,
   buildOkxInstrumentRules,
   convertBaseQtyToOkxContracts,
@@ -9811,6 +9815,7 @@ async function runBotEngineCycle() {
           const liveNewsForGate = computeLiveNewsContext(Date.now());
           const sameSymbolNews = liveNewsForGate.strongestItems.filter((n) => n.symbol === targetSymbol);
           const otherNews = liveNewsForGate.strongestItems.filter((n) => n.symbol !== targetSymbol);
+          const orderFlowAdvisories = await fetchOrderFlowAdvisories(targetSymbol);
           const verdict = await runConductorEntryVerdict(
             {
               symbol: targetSymbol,
@@ -9845,6 +9850,7 @@ async function runBotEngineCycle() {
               allowedDirectionMode: systemState.currentAiConductorDecision?.allowedDirectionMode ?? null,
               blockedSymbols: systemState.currentAiConductorDecision?.blockedSymbols ?? [],
               policyAdvisories: (bestCandidate as any).policyAdvisory ? [String((bestCandidate as any).policyAdvisory)] : [],
+              orderFlowAdvisories,
               marketNewsScore: liveNewsForGate.marketNewsScore,
               strongestNews: [...sameSymbolNews, ...otherNews].slice(0, 8),
               openPositionsCount: systemState.activePositions.length,
@@ -9876,6 +9882,9 @@ async function runBotEngineCycle() {
               bestPnlPct: 0,
               worstPnlPct: 0,
               policyAdvisory: (bestCandidate as any).policyAdvisory || undefined,
+              orderFlowAdvisory: orderFlowAdvisories.length
+                ? orderFlowAdvisories.join('; ').slice(0, 340)
+                : undefined,
             });
             if (systemState.conductorJournal.length > 500) systemState.conductorJournal.pop();
             }
@@ -10941,6 +10950,47 @@ function buildAiConductorStatusPayload(snapshotOverride?: MarketSnapshotForAi): 
 }
 
 const conductorVerdictCache = createConductorVerdictCache();
+
+// Order-flow slices for the conductor prompt: recent filled liquidations,
+// taker buy/sell flow, open interest (all public OKX REST) + smartmoney
+// consensus (signed journal endpoint, fail-open without keys). Advisory
+// only — cached 60s per symbol, every slice fails open to empty.
+const orderFlowAdvisoryCache = new Map<string, { at: number; advisories: string[] }>();
+async function fetchOrderFlowAdvisories(symbol: string): Promise<string[]> {
+  const cached = orderFlowAdvisoryCache.get(symbol);
+  if (cached && Date.now() - cached.at < 60_000) return cached.advisories;
+  const instId = `${symbol.replace(/USDT$/, '')}-USDT-SWAP`;
+  const uly = `${symbol.replace(/USDT$/, '')}-USDT`;
+  const [liqRes, tradesRes, oiRes, smRes] = await Promise.all([
+    fetchOkxPublicJson(
+      `/api/v5/public/liquidation-orders?instType=SWAP&uly=${encodeURIComponent(uly)}&state=filled&limit=100`,
+      4000
+    ).catch(() => ({ ok: false, data: null, rttMs: 0 })),
+    fetchOkxPublicJson(`/api/v5/market/trades?instId=${encodeURIComponent(instId)}&limit=100`, 4000).catch(
+      () => ({ ok: false, data: null, rttMs: 0 })
+    ),
+    fetchOkxPublicJson(
+      `/api/v5/public/open-interest?instType=SWAP&instId=${encodeURIComponent(instId)}`,
+      4000
+    ).catch(() => ({ ok: false, data: null, rttMs: 0 })),
+    executeOkxPrivateRequest({
+      method: 'GET',
+      requestPath: `/api/v5/journal/smartmoney/overview?instCcyList=${encodeURIComponent(instId)}`,
+      timeoutMs: 5000,
+    }).catch(() => ({ attempted: false, ok: false, retMsg: 'error', rttMs: 0 })),
+  ]);
+  const liqRows: any[] = liqRes.ok ? (liqRes.data?.data ?? []).flatMap((g: any) => g?.details ?? []) : [];
+  const advisories = buildOrderFlowAdvisories({
+    nowMs: Date.now(),
+    liquidations: liqRows,
+    trades: tradesRes.ok ? (tradesRes.data?.data ?? []) : [],
+    oiUsd: oiRes.ok ? oiRes.data?.data?.[0]?.oiUsd : undefined,
+    smartMoney: smRes.ok ? parseSmartMoneyOverview((smRes as any).data, instId) : null,
+  });
+  if (orderFlowAdvisoryCache.size > 64) orderFlowAdvisoryCache.clear();
+  orderFlowAdvisoryCache.set(symbol, { at: Date.now(), advisories });
+  return advisories;
+}
 
 let lastConductorJournalResolveAt = 0;
 // Paper-resolves open journal entries against OKX public tickers (throttled 30s).

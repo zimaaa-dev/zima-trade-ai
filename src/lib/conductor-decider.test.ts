@@ -203,3 +203,17 @@ test('prompt: policy advisories included when present', () => {
   assert.match(prompt, /ПРЕДУПРЕЖДЕНИЯ/);
   assert.match(prompt, /Защита от ножей/);
 });
+
+test('prompt: order flow advisories included when present', () => {
+  const prompt = buildConductorDecisionPrompt({
+    candidate: {
+      symbol: 'BTCUSDT', side: 'SHORT', botId: 'b1', botName: 'B', engineType: 'TREND',
+      compositeScore: 0.5, confidenceThreshold: 0.3, slDistancePct: 1,
+      features: { obi: 0.1, rsi14: 55, emaTrendBps: 10, vwapDeviationPct: 0.1, spreadBps: 1, atrPct: 0.5, sentimentSignal: 0 },
+    },
+    market: { openPositionsCount: 0, orderFlowAdvisories: ['Ликвидации за 15 мин: лонгов $180k, шортов $30k', 'Smartmoney OKX: лонг 40 / шорт 12 трейдеров'] },
+  });
+  assert.match(prompt, /ПОТОК И КОНСЕНСУС/);
+  assert.match(prompt, /Ликвидации за 15 мин/);
+  assert.match(prompt, /Smartmoney OKX/);
+});
