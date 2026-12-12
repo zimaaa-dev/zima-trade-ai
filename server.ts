@@ -9499,13 +9499,10 @@ async function runBotEngineCycle() {
             continue;
           }
 
-          const allowDualTrendDay =
-            maxAllowedOpenPositions >= 2 &&
-            !sessionRisk.isNightSession &&
-            cycleDdCtrl.level === 'NORMAL';
-          const dynamicSameDirLimit = allowDualTrendDay
-            ? 2
-            : resolveCorrelationCapBySlots(maxAllowedOpenPositions, sessionRisk.isNightSession);
+          const dynamicSameDirLimit = resolveCorrelationCapBySlots(
+            maxAllowedOpenPositions,
+            sessionRisk.isNightSession
+          );
           const corrCap = evaluateSameDirectionCorrelationCap({
             symbol: cand.symbol,
             side,

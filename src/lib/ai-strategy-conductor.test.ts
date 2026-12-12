@@ -318,6 +318,8 @@ test('applyDeterministicEvolutionFallback and applyConductorDecisionToAgents upd
 });
 
 test('resolveCorrelationCapBySlots and evaluateStalePositionExit prevent multi-day slot lockups', () => {
+  assert.equal(resolveCorrelationCapBySlots(7, false), 4);
+  assert.equal(resolveCorrelationCapBySlots(7, true), 2);
   assert.equal(resolveCorrelationCapBySlots(5, false), 3);
   assert.equal(resolveCorrelationCapBySlots(4, false), 3);
   assert.equal(resolveCorrelationCapBySlots(4, true), 2);

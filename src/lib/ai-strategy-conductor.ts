@@ -539,6 +539,7 @@ export function resolveCorrelationCapBySlots(
   if (isNightSession) {
     return 2;
   }
+  if (maxAllowedOpenPositions >= 6) return 4;
   if (maxAllowedOpenPositions >= 4) return 3;
   return 2;
 }
