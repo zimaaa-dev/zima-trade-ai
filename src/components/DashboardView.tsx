@@ -59,30 +59,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ okxDemoTrading }) 
   const [channels, setChannels] = useState<any[]>([]);
   const [updatedAt, setUpdatedAt] = useState<number>(0);
 
+  const fetchPositions = useCallback(async () => {
+    try {
+      const res = await fetch('/api/positions').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      if (res) {
+        const list = res.okxExchangePositions || res.positions || res.activePositions || res.demoPositions || [];
+        setPositions(Array.isArray(list) ? list : []);
+        setUpdatedAt(Date.now());
+      }
+    } catch {
+      /* keep last positions */
+    }
+  }, []);
+
   const fetchAll = useCallback(async () => {
-    const [botsRes, posRes, newsRes] = await Promise.allSettled([
+    const [botsRes, newsRes] = await Promise.allSettled([
       fetch('/api/bots/state').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch('/api/positions').then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch('/api/news-sources').then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]);
     if (botsRes.status === 'fulfilled' && botsRes.value) setBotsState(botsRes.value);
-    if (posRes.status === 'fulfilled' && posRes.value) {
-      const p = posRes.value;
-      const list =
-        p.okxExchangePositions || p.positions || p.activePositions || p.demoPositions || [];
-      setPositions(Array.isArray(list) ? list : []);
-    }
     if (newsRes.status === 'fulfilled' && newsRes.value) {
       setChannels(Array.isArray(newsRes.value.channels) ? newsRes.value.channels : []);
     }
-    setUpdatedAt(Date.now());
-  }, []);
+    void fetchPositions();
+  }, [fetchPositions]);
 
   useEffect(() => {
     fetchAll();
-    const t = setInterval(fetchAll, 10000);
-    return () => clearInterval(t);
-  }, [fetchAll]);
+    // Positions/prices refresh fast (light endpoint); the heavy bots/state
+    // projection (~1.5s) only rides the slow 10s tick.
+    const fast = setInterval(fetchPositions, 2500);
+    const slow = setInterval(fetchAll, 10000);
+    return () => {
+      clearInterval(fast);
+      clearInterval(slow);
+    };
+  }, [fetchAll, fetchPositions]);
 
   const stats = botsState?.stats || {};
   const journalSummary = botsState?.conductorJournal || {};
@@ -92,7 +104,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ okxDemoTrading }) 
   const universe = botsState?.hourlyUniverse || {};
   const positionsCount = positions.length;
   const marginSum = positions.reduce((s, p) => s + (Number(p.marginUsdt) || 0), 0);
-  const uplSum = positions.reduce((s, p) => s + (Number(p.uplUsdt) || 0), 0);
+  const uplSum = positions.reduce(
+    (s, p) => s + (Number(p.uplUsdt ?? p.unrealizedPnl) || 0),
+    0
+  );
 
   const latestNews = useMemo(
     () =>
@@ -223,8 +238,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ okxDemoTrading }) 
                       <td className="py-2 pr-2 text-right font-mono text-slate-200">
                         {num(Number(p.markPx || p.currentPrice)?.toFixed(2))}
                       </td>
-                      <td className={`py-2 text-right font-mono font-bold ${pnlClass(p.uplUsdt ?? p.unrealizedPnlUsdt)}`}>
-                        {usd(p.uplUsdt ?? p.unrealizedPnlUsdt)}
+                      <td className={`py-2 text-right font-mono font-bold ${pnlClass(p.uplUsdt ?? p.unrealizedPnl)}`}>
+                        {usd(p.uplUsdt ?? p.unrealizedPnl)}
                       </td>
                     </tr>
                   ))}
