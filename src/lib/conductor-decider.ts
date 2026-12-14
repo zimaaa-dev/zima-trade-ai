@@ -254,6 +254,16 @@ export function rememberConductorVerdict(
 
 // Risk sizing by conductor confidence: a bare-minimum APPROVE risks half,
 // a confident one risks the bot's full budget.
+/** Minimum conductor confidence for a REAL order. Below this an APPROVE is
+ * journaled/paper-tracked only (verdict stats keep learning, no capital at risk):
+ * sub-0.75 approvals sit at ~zero gross expectancy, so fees/slippage make them
+ * net-negative in practice. */
+export const CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE = 0.75;
+
+export function confidenceAllowsRealEntry(confidence: number): boolean {
+  return Number.isFinite(confidence) && confidence >= CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE;
+}
+
 export function confidenceRiskMultiplier(confidence: number): number {
   if (!Number.isFinite(confidence)) return 0.5;
   if (confidence >= 0.8) return 1;

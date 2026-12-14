@@ -341,6 +341,8 @@ import {
   getCachedConductorVerdict,
   rememberConductorVerdict,
   confidenceRiskMultiplier,
+  confidenceAllowsRealEntry,
+  CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE,
   updatePaperEntry,
   summarizeConductorJournal,
   type ConductorJournalEntry,
@@ -8511,6 +8513,32 @@ async function runBotEngineCycle() {
           }
         }
 
+        // 2a2. Early breakeven at +1R: once the favorable move reaches the
+        // initial stop distance, SL jumps to fee-safe BE (entry +/- 0.22%) so a
+        // normal pullback exits ~flat instead of eating the full stop.
+        if (!pos.isBreakEven && pos.entryVwap > 0 && pos.slPrice > 0) {
+          const rDistance = Math.abs(pos.entryVwap - pos.slPrice);
+          if (rDistance > 0 && diff >= rDistance) {
+            const beTarget =
+              pos.side === 'LONG' ? pos.entryVwap * 1.0022 : pos.entryVwap * 0.9978;
+            const beTightens = pos.side === 'LONG' ? beTarget > pos.slPrice : beTarget < pos.slPrice;
+            if (beTightens && beTarget !== pos.currentPrice) {
+              const roundedBe = Number(beTarget.toFixed(priceDecimals));
+              pos.slPrice = roundedBe;
+              pos.isBreakEven = true;
+              if (pos.mode === 'LIVE' && pos.exchange === 'OKX') {
+                const protRes = await updateOkxLivePositionProtection({
+                  symbol: pos.symbol,
+                  algoId: pos.exchangeAlgoId,
+                  slPrice: roundedBe,
+                  priceDecimals,
+                });
+                if (protRes.algoId) pos.exchangeAlgoId = protRes.algoId;
+              }
+            }
+          }
+        }
+
         // 2b. Check Catastrophic Grid Stop-Loss or Trailing Stop breach
         const slHit = pos.side === 'LONG' ? pos.currentPrice <= pos.slPrice : pos.currentPrice >= pos.slPrice;
         if (slHit) {
@@ -9124,6 +9152,21 @@ async function runBotEngineCycle() {
         }
         const scanUniverse = availableCandidates.filter((s) => hourlyUniverse!.symbols.includes(s));
         const batchPool = scanUniverse.length >= 3 ? scanUniverse : availableCandidates;
+        // Keep only instruments verified in the live OKX SWAP catalog — symbols
+        // the screener knows but the exchange lacks (e.g. HYPE spot-only) waste
+        // cycles and die at set-leverage with 51001. Fail-open if catalog stale.
+        const tradableBatchPool =
+          (systemState.activeExchange || 'OKX') === 'OKX' && okxInstrumentRegistry.lastRefreshOk
+            ? batchPool.filter(
+                (s) =>
+                  resolveInstrumentForOrder({
+                    state: okxInstrumentRegistry,
+                    symbol: s,
+                    mode: 'LIVE',
+                    activeExchange: 'OKX',
+                  }).ok
+              )
+            : batchPool;
 
         // Single-scan 8-symbol market batch shared across all active strategies
         const batchSet = new Set<string>();
@@ -9136,18 +9179,18 @@ async function runBotEngineCycle() {
               Math.abs(Number(f.sentimentScore) || 0) >= 0.58
           )
           .map((f) => String(f.symbol || ''))
-          .filter((s) => availableCandidates.includes(s));
+          .filter((s) => availableCandidates.includes(s) && tradableBatchPool.includes(s));
 
         for (const tgSym of tgSignalSymbols) {
           if (batchSet.size < 3) batchSet.add(tgSym);
         }
         if (batchSet.size < 8) {
-          batchSet.add(batchPool[0]);
+          batchSet.add(tradableBatchPool[0]);
         }
-        for (let i = 0; i < batchPool.length && batchSet.size < 8; i++) {
-          batchSet.add(batchPool[(tournamentScanCursor + i) % batchPool.length]);
+        for (let i = 0; i < tradableBatchPool.length && batchSet.size < 8; i++) {
+          batchSet.add(tradableBatchPool[(tournamentScanCursor + i) % tradableBatchPool.length]);
         }
-        tournamentScanCursor = (tournamentScanCursor + 5) % Math.max(1, batchPool.length);
+        tournamentScanCursor = (tournamentScanCursor + 5) % Math.max(1, tradableBatchPool.length);
         const batchSymbols = Array.from(batchSet);
 
         const btcMeta = systemState.screenerSymbols.find((s) => s.symbol === 'BTCUSDT');
@@ -9947,6 +9990,22 @@ async function runBotEngineCycle() {
             message: `Дирижёр одобрил вход: уверенность ${verdict!.confidence.toFixed(2)} (${verdict!.modelUsed || verdict!.rawSource || 'llm'}), риск ${botRiskPct}% (x${riskMult}). ${verdict!.reasonRu}`,
             rttMs: systemState.pings.okx,
           });
+          // Sub-threshold APPROVE: journaled above (paper tracking continues) but
+          // no real order — zero-expectancy approvals bleed fees/slippage.
+          if (!confidenceAllowsRealEntry(verdict!.confidence)) {
+            addBotLog({
+              botId: actingBot.agentId,
+              botName: actingBot.name,
+              action: 'SCAN_PASS',
+              symbol: targetSymbol,
+              side,
+              price: side === 'LONG' ? bestAsk : bestBid,
+              message: `Бумажный мониторинг: одобрение с уверенностью ${verdict!.confidence.toFixed(2)} ниже боевого порога ${CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE} — реальный вход не открывается.`,
+              rttMs: systemState.pings.okx,
+            });
+            savePersistedState();
+            return;
+          }
         }
 
         // Paper-scan mode: verdict is already journaled above; when all slots are

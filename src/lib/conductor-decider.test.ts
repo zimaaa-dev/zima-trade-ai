@@ -8,6 +8,8 @@ import {
   getCachedConductorVerdict,
   rememberConductorVerdict,
   confidenceRiskMultiplier,
+  confidenceAllowsRealEntry,
+  CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE,
   updatePaperEntry,
   summarizeConductorJournal,
   paperPnlPct,
@@ -147,6 +149,15 @@ test('sizing: confidence tiers', () => {
   assert.equal(confidenceRiskMultiplier(0.64), 0.5);
   assert.equal(confidenceRiskMultiplier(0), 0.5);
   assert.equal(confidenceRiskMultiplier(NaN), 0.5);
+});
+
+test('real-entry gate: confidence >= 0.75 only', () => {
+  assert.equal(CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE, 0.75);
+  assert.equal(confidenceAllowsRealEntry(0.95), true);
+  assert.equal(confidenceAllowsRealEntry(0.75), true);
+  assert.equal(confidenceAllowsRealEntry(0.749), false);
+  assert.equal(confidenceAllowsRealEntry(0.6), false);
+  assert.equal(confidenceAllowsRealEntry(NaN), false);
 });
 
 const mkEntry = (over: Partial<ConductorJournalEntry>): ConductorJournalEntry => ({
