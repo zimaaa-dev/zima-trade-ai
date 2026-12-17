@@ -9155,7 +9155,13 @@ async function runBotEngineCycle() {
         // Keep only instruments verified in the live OKX SWAP catalog — symbols
         // the screener knows but the exchange lacks (e.g. HYPE spot-only) waste
         // cycles and die at set-leverage with 51001. Fail-open if catalog stale.
-        const tradableBatchPool =
+        // Refresh the catalog here: entries age out (1h) and the only other
+        // refresh triggers live in position/order paths, so with no open
+        // positions the registry went stale and the filter dropped everything.
+        if ((systemState.activeExchange || 'OKX') === 'OKX') {
+          await refreshOkxSwapInstrumentsCache(false).catch(() => {});
+        }
+        const filteredBatchPool =
           (systemState.activeExchange || 'OKX') === 'OKX' && okxInstrumentRegistry.lastRefreshOk
             ? batchPool.filter(
                 (s) =>
@@ -9167,6 +9173,8 @@ async function runBotEngineCycle() {
                   }).ok
               )
             : batchPool;
+        // Fail-open: an empty filtered pool must never feed undefined into the batch.
+        const tradableBatchPool = filteredBatchPool.length > 0 ? filteredBatchPool : batchPool;
 
         // Single-scan 8-symbol market batch shared across all active strategies
         const batchSet = new Set<string>();
@@ -9184,7 +9192,7 @@ async function runBotEngineCycle() {
         for (const tgSym of tgSignalSymbols) {
           if (batchSet.size < 3) batchSet.add(tgSym);
         }
-        if (batchSet.size < 8) {
+        if (batchSet.size < 8 && tradableBatchPool.length > 0) {
           batchSet.add(tradableBatchPool[0]);
         }
         for (let i = 0; i < tradableBatchPool.length && batchSet.size < 8; i++) {
