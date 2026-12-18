@@ -9,8 +9,14 @@ import {
   rememberConductorVerdict,
   confidenceRiskMultiplier,
   confidenceAllowsRealEntry,
+  realEntryMinConfidence,
   CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE,
   updatePaperEntry,
+  createPaperVariantOutcomes,
+  paperEntryStillTracking,
+  summarizeConductorPolicyLab,
+  conductorTrendAlignment,
+  CONDUCTOR_PAPER_TP_SL_VARIANTS,
   summarizeConductorJournal,
   paperPnlPct,
   CONDUCTOR_PAPER_TTL_MS,
@@ -151,13 +157,22 @@ test('sizing: confidence tiers', () => {
   assert.equal(confidenceRiskMultiplier(NaN), 0.5);
 });
 
-test('real-entry gate: confidence >= 0.75 only', () => {
-  assert.equal(CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE, 0.75);
+test('real-entry gate: default 0.5, explicit threshold and env override', () => {
+  assert.equal(CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE, 0.5);
   assert.equal(confidenceAllowsRealEntry(0.95), true);
-  assert.equal(confidenceAllowsRealEntry(0.75), true);
-  assert.equal(confidenceAllowsRealEntry(0.749), false);
-  assert.equal(confidenceAllowsRealEntry(0.6), false);
+  assert.equal(confidenceAllowsRealEntry(0.5), true);
+  assert.equal(confidenceAllowsRealEntry(0.499), false);
+  assert.equal(confidenceAllowsRealEntry(0.6, 0.75), false);
+  assert.equal(confidenceAllowsRealEntry(0.75, 0.75), true);
   assert.equal(confidenceAllowsRealEntry(NaN), false);
+  const prev = process.env.ZIMA_REAL_MIN_CONFIDENCE;
+  process.env.ZIMA_REAL_MIN_CONFIDENCE = '0.8';
+  assert.equal(realEntryMinConfidence(), 0.8);
+  assert.equal(confidenceAllowsRealEntry(0.6, realEntryMinConfidence()), false);
+  process.env.ZIMA_REAL_MIN_CONFIDENCE = 'garbage';
+  assert.equal(realEntryMinConfidence(), 0.5);
+  if (prev === undefined) delete process.env.ZIMA_REAL_MIN_CONFIDENCE;
+  else process.env.ZIMA_REAL_MIN_CONFIDENCE = prev;
 });
 
 const mkEntry = (over: Partial<ConductorJournalEntry>): ConductorJournalEntry => ({
@@ -227,4 +242,86 @@ test('prompt: order flow advisories included when present', () => {
   assert.match(prompt, /ПОТОК И КОНСЕНСУС/);
   assert.match(prompt, /Ликвидации за 15 мин/);
   assert.match(prompt, /Smartmoney OKX/);
+});
+
+test('paper variants: longer TP stays open after base TP, short TP resolves first', () => {
+  const e = mkEntry({ variantOutcomes: createPaperVariantOutcomes(), tpDistancePct: 1.5 });
+  assert.deepEqual(Object.keys(e.variantOutcomes!).sort(), CONDUCTOR_PAPER_TP_SL_VARIANTS.map(String).sort());
+  assert.equal(paperEntryStillTracking(e), true);
+  // +1.1%: 1.0R variant hits TP (TP=1.0*SL=1.0), base (1.5) and longer ones stay open
+  assert.equal(updatePaperEntry(e, 101.1, 1_001_000), true);
+  assert.equal(e.variantOutcomes!['1'], 'TP');
+  assert.equal(e.variantOutcomes!['1.5'], 'OPEN');
+  assert.equal(e.outcome, 'OPEN');
+  assert.equal(paperEntryStillTracking(e), true);
+  // base resolves (TP at +1.5%) while 2.0/2.5R variants keep tracking
+  assert.equal(updatePaperEntry(e, 101.6, 1_002_000), true);
+  assert.equal(e.outcome, 'TP');
+  assert.equal(e.variantOutcomes!['2.5'], 'OPEN');
+  assert.equal(paperEntryStillTracking(e), true);
+  // crash to -1%: all remaining variants become SL
+  assert.equal(updatePaperEntry(e, 99, 1_003_000), true);
+  assert.equal(e.variantOutcomes!['2.5'], 'SL');
+  assert.equal(paperEntryStillTracking(e), false);
+  // nothing left to change
+  assert.equal(updatePaperEntry(e, 100, 1_004_000), false);
+});
+
+test('paper variants: EXPIRED on TTL even for long TP', () => {
+  const e = mkEntry({ slDistancePct: 2, tpDistancePct: 3, variantOutcomes: createPaperVariantOutcomes() });
+  assert.equal(updatePaperEntry(e, 100.1, 1_000_000 + CONDUCTOR_PAPER_TTL_MS), true);
+  assert.equal(e.outcome, 'EXPIRED');
+  for (const r of CONDUCTOR_PAPER_TP_SL_VARIANTS) assert.equal(e.variantOutcomes![String(r)], 'EXPIRED');
+  assert.equal(paperEntryStillTracking(e), false);
+});
+
+test('policy lab: threshold x ratio grid and trend slicing', () => {
+  const mk = (id: string, confidence: number, ratioOutcomes: Record<string, string>, over: Partial<ConductorJournalEntry> = {}) =>
+    mkEntry({
+      id,
+      decision: 'APPROVE',
+      confidence,
+      slDistancePct: 1,
+      variantOutcomes: ratioOutcomes as any,
+      ...over,
+    });
+  const entries = [
+    // conf 0.8: 1.0R and 1.5R hit TP, 2.5R stopped out
+    mk('a', 0.8, { '1': 'TP', '1.5': 'TP', '2': 'OPEN', '2.5': 'SL' }, { side: 'LONG', marketRegime: 'BULL_EXPANSION' }),
+    // conf 0.55: all variants SL, counter-trend LONG in a flush
+    mk('b', 0.55, { '1': 'SL', '1.5': 'SL', '2': 'SL', '2.5': 'SL' }, { side: 'LONG', marketRegime: 'MARKET_FLUSH_SHORT' }),
+    // conf 0.3 rejected verdict: ignored by the lab
+    mk('c', 0.3, { '1': 'TP', '1.5': 'TP', '2': 'TP', '2.5': 'TP' }, { side: 'SHORT' }),
+    // entry without variants data (old journal record): skipped
+    mkEntry({ id: 'd', decision: 'APPROVE', confidence: 0.9, variantOutcomes: undefined }),
+  ];
+  const lab = summarizeConductorPolicyLab(entries);
+  assert.equal(lab.entriesWithVariants, 3);
+  const row = (t: number, r: number) => lab.rows.find((x) => x.threshold === t && x.tpSlRatio === r)!;
+  // threshold 0.5: entries a + b; ratio 1.5 -> 1 TP / 1 SL, expectancy = (1*1.5 - 1)/2
+  assert.equal(row(0.5, 1.5).trades, 2);
+  assert.equal(row(0.5, 1.5).tp, 1);
+  assert.equal(row(0.5, 1.5).sl, 1);
+  assert.equal(row(0.5, 1.5).winRatePct, 50);
+  assert.equal(row(0.5, 1.5).expectancyPct, 0.25);
+  // ratio 2.0 for a is still OPEN -> only b counted
+  assert.equal(row(0.5, 2).trades, 1);
+  assert.equal(row(0.5, 2).tp, 0);
+  // threshold 0.75: only a; ratio 1.5 is a TP
+  assert.equal(row(0.75, 1.5).tp, 1);
+  assert.equal(row(0.75, 1.5).winRatePct, 100);
+  // threshold 0.6 drops b
+  assert.equal(row(0.6, 2.5).trades, 1);
+  assert.equal(row(0.6, 2.5).sl, 1);
+  // trend rows at the lowest threshold: a aligned, b counter
+  const aligned = lab.trendRows.find((x) => x.mode === 'aligned' && x.tpSlRatio === 1.5)!;
+  const counter = lab.trendRows.find((x) => x.mode === 'counter' && x.tpSlRatio === 1.5)!;
+  assert.equal(aligned.tp, 1);
+  assert.equal(aligned.sl, 0);
+  assert.equal(counter.tp, 0);
+  assert.equal(counter.sl, 1);
+  assert.equal(conductorTrendAlignment('SHORT', 'MARKET_FLUSH_SHORT'), 'aligned');
+  assert.equal(conductorTrendAlignment('SHORT', 'BULL_EXPANSION'), 'counter');
+  assert.equal(conductorTrendAlignment('LONG', 'LOW_VOL_RANGE'), null);
+  assert.equal(conductorTrendAlignment('LONG', undefined), null);
 });

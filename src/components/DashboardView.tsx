@@ -102,6 +102,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ okxDemoTrading }) 
     ? botsState.conductorJournalRecent
     : [];
   const universe = botsState?.hourlyUniverse || {};
+  const maxSlots = Number(botsState?.maxOpenSlots) || 10;
+  const policyLab = botsState?.conductorPolicyLab || null;
+  const labRows: any[] = Array.isArray(policyLab?.rows) ? policyLab.rows : [];
+  const labTrendRows: any[] = Array.isArray(policyLab?.trendRows) ? policyLab.trendRows : [];
+  const labRatios: number[] = Array.isArray(policyLab?.ratios) ? policyLab.ratios : [];
+  const labThresholds: number[] = Array.isArray(policyLab?.thresholds) ? policyLab.thresholds : [];
   const positionsCount = positions.length;
   const marginSum = positions.reduce((s, p) => s + (Number(p.marginUsdt) || 0), 0);
   const uplSum = positions.reduce(
@@ -161,7 +167,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ okxDemoTrading }) 
 
         <Card title="Открытые позиции">
           <div className="text-2xl font-extrabold text-slate-100">
-            {positionsCount} <span className="text-sm font-semibold text-slate-500">/ 7 слотов</span>
+            {positionsCount} <span className="text-sm font-semibold text-slate-500">/ {maxSlots} слотов</span>
           </div>
           <div className="text-xs mt-1 space-y-0.5 font-mono">
             <div className="text-slate-500">маржа: {marginSum ? `${marginSum.toFixed(2)} $` : '—'}</div>
@@ -321,6 +327,110 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ okxDemoTrading }) 
               </li>
             ))}
           </ul>
+        )}
+      </Card>
+
+      {/* Paper policy lab: which (confidence gate × TP/SL ratio) would have won */}
+      <Card title="Полигон политик — бумажный учёт вердиктов дирижёра">
+        {labRows.length === 0 || labThresholds.length === 0 ? (
+          <p className="text-sm text-slate-500 py-4 text-center">
+            Данных пока нет — полигон заполняется с новых вердиктов
+          </p>
+        ) : (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-800">
+                    <th className="py-1.5 pr-2 font-bold">Порог</th>
+                    {labRatios.map((r) => (
+                      <th key={r} className="py-1.5 pr-2 font-bold text-right">
+                        TP/SL {r}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {labThresholds.map((t) => (
+                    <tr key={t} className="border-b border-slate-800/60 last:border-0">
+                      <td className="py-1.5 pr-2 font-mono font-bold text-slate-200">
+                        {Number(t).toFixed(2)}
+                      </td>
+                      {labRatios.map((r) => {
+                        const row = labRows.find(
+                          (x) => Number(x.threshold) === Number(t) && Number(x.tpSlRatio) === Number(r)
+                        );
+                        const n = Number(row?.trades) || 0;
+                        return (
+                          <td key={`${t}-${r}`} className="py-1.5 pr-2 text-right font-mono">
+                            {n > 0 ? (
+                              <span
+                                className={
+                                  Number(row?.expectancyPct) > 0 ? 'text-emerald-600' : 'text-rose-600'
+                                }
+                              >
+                                {row.winRatePct}%{' '}
+                                <span className="text-slate-500">
+                                  ({row.tp}/{row.sl})
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="text-slate-600">—</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-[11px] text-slate-500 mt-2">
+              Формат ячейки: винрейт (TP/SL) по бумажным вердиктам на этом пороге уверенности;
+              зелёный — положительное ожидание, розовый — отрицательное. Вердиктов с вариантами:{' '}
+              {num(policyLab?.entriesWithVariants)}.
+            </p>
+            {labTrendRows.length > 0 && (
+              <div className="overflow-x-auto mt-3">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-left text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-800">
+                      <th className="py-1.5 pr-2 font-bold">Тренд</th>
+                      {labRatios.map((r) => (
+                        <th key={r} className="py-1.5 pr-2 font-bold text-right">
+                          TP/SL {r}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(['aligned', 'counter'] as const).map((mode) => (
+                      <tr key={mode} className="border-b border-slate-800/60 last:border-0">
+                        <td className="py-1.5 pr-2 font-bold text-slate-200">
+                          {mode === 'aligned' ? 'по тренду' : 'против тренда'}
+                        </td>
+                        {labRatios.map((r) => {
+                          const row = labTrendRows.find(
+                            (x) => x.mode === mode && Number(x.tpSlRatio) === Number(r)
+                          );
+                          const n = Number(row?.trades) || 0;
+                          return (
+                            <td key={`${mode}-${r}`} className="py-1.5 pr-2 text-right font-mono text-slate-300">
+                              {n > 0 ? (
+                                `${row.winRatePct}% (${row.tp}/${row.sl})`
+                              ) : (
+                                <span className="text-slate-600">—</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
         )}
       </Card>
     </div>

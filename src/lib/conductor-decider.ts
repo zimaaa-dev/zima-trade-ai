@@ -255,13 +255,21 @@ export function rememberConductorVerdict(
 // Risk sizing by conductor confidence: a bare-minimum APPROVE risks half,
 // a confident one risks the bot's full budget.
 /** Minimum conductor confidence for a REAL order. Below this an APPROVE is
- * journaled/paper-tracked only (verdict stats keep learning, no capital at risk):
- * sub-0.75 approvals sit at ~zero gross expectancy, so fees/slippage make them
- * net-negative in practice. */
-export const CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE = 0.75;
+ * journaled/paper-tracked only (verdict stats keep learning, no capital at risk).
+ * 0.5 is the data-collection default: a 0.75 gate let only ~5 orders through in
+ * two days, too few to tell anything. Override with ZIMA_REAL_MIN_CONFIDENCE. */
+export const CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE = 0.5;
 
-export function confidenceAllowsRealEntry(confidence: number): boolean {
-  return Number.isFinite(confidence) && confidence >= CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE;
+export function realEntryMinConfidence(): number {
+  const raw = Number(process.env.ZIMA_REAL_MIN_CONFIDENCE);
+  return Number.isFinite(raw) && raw > 0 && raw <= 1 ? raw : CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE;
+}
+
+export function confidenceAllowsRealEntry(
+  confidence: number,
+  minConfidence: number = CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE
+): boolean {
+  return Number.isFinite(confidence) && confidence >= minConfidence;
 }
 
 export function confidenceRiskMultiplier(confidence: number): number {
@@ -297,6 +305,10 @@ export interface ConductorJournalEntry {
   worstPnlPct: number;
   policyAdvisory?: string;
   orderFlowAdvisory?: string; // joined order-flow/smartmoney slices the conductor saw (traceability)
+  /** Paper outcomes of TP/SL-ratio variants (key = tpSlRatio, e.g. '1.5'); all share the bot's SL distance. */
+  variantOutcomes?: Record<string, ConductorPaperOutcome>;
+  /** Market regime tag at verdict time (primaryEvent) for trend-alignment slicing. */
+  marketRegime?: string;
 }
 
 export const CONDUCTOR_PAPER_TTL_MS = 24 * 60 * 60 * 1000;
@@ -307,23 +319,63 @@ export function paperPnlPct(side: 'LONG' | 'SHORT', entryPrice: number, price: n
   return side === 'LONG' ? raw : -raw;
 }
 
+// TP/SL-ratio variants of the same paper entry: same SL distance, different TP
+// multiple. One verdict then answers "what if TP were 1.0R / 2.5R" without extra trades.
+export const CONDUCTOR_PAPER_TP_SL_VARIANTS = [1.0, 1.5, 2.0, 2.5] as const;
+
+export function createPaperVariantOutcomes(): Record<string, ConductorPaperOutcome> {
+  const out: Record<string, ConductorPaperOutcome> = {};
+  for (const r of CONDUCTOR_PAPER_TP_SL_VARIANTS) out[String(r)] = 'OPEN';
+  return out;
+}
+
+/** True while the base entry or any of its ratio variants is still unresolved. */
+export function paperEntryStillTracking(entry: ConductorJournalEntry): boolean {
+  if (entry.outcome === 'OPEN') return true;
+  return Boolean(entry.variantOutcomes && Object.values(entry.variantOutcomes).some((v) => v === 'OPEN'));
+}
+
+function advancePaperVariants(entry: ConductorJournalEntry, pnl: number, nowMs: number): boolean {
+  if (!entry.variantOutcomes) return false;
+  const expired = nowMs - entry.ts >= CONDUCTOR_PAPER_TTL_MS;
+  let changed = false;
+  for (const r of CONDUCTOR_PAPER_TP_SL_VARIANTS) {
+    const key = String(r);
+    const cur = entry.variantOutcomes[key];
+    if (cur && cur !== 'OPEN') continue;
+    const tpDistance = entry.slDistancePct * r;
+    if (entry.slDistancePct > 0 && pnl <= -entry.slDistancePct) entry.variantOutcomes[key] = 'SL';
+    else if (tpDistance > 0 && pnl >= tpDistance) entry.variantOutcomes[key] = 'TP';
+    else if (expired) entry.variantOutcomes[key] = 'EXPIRED';
+    else continue;
+    changed = true;
+  }
+  return changed;
+}
+
 // Updates extremes and resolves the paper entry when TP/SL/TTL is hit.
-// Returns true when the entry became resolved on this tick.
+// Returns true when anything changed (base resolution or variant progress) so
+// the caller knows to persist state.
 export function updatePaperEntry(entry: ConductorJournalEntry, price: number, nowMs: number): boolean {
-  if (entry.outcome !== 'OPEN') return false;
   const pnl = paperPnlPct(entry.side, entry.entryPrice, price);
-  entry.bestPnlPct = Math.max(entry.bestPnlPct, pnl);
-  entry.worstPnlPct = Math.min(entry.worstPnlPct, pnl);
-  let outcome: ConductorPaperOutcome | null = null;
-  if (entry.tpDistancePct > 0 && pnl >= entry.tpDistancePct) outcome = 'TP';
-  else if (entry.slDistancePct > 0 && pnl <= -entry.slDistancePct) outcome = 'SL';
-  else if (nowMs - entry.ts >= CONDUCTOR_PAPER_TTL_MS) outcome = 'EXPIRED';
-  if (!outcome) return false;
-  entry.outcome = outcome;
-  entry.resolvedAt = nowMs;
-  entry.exitPrice = price;
-  entry.pnlPct = pnl;
-  return true;
+  let changed = false;
+  if (entry.outcome === 'OPEN') {
+    entry.bestPnlPct = Math.max(entry.bestPnlPct, pnl);
+    entry.worstPnlPct = Math.min(entry.worstPnlPct, pnl);
+    let outcome: ConductorPaperOutcome | null = null;
+    if (entry.tpDistancePct > 0 && pnl >= entry.tpDistancePct) outcome = 'TP';
+    else if (entry.slDistancePct > 0 && pnl <= -entry.slDistancePct) outcome = 'SL';
+    else if (nowMs - entry.ts >= CONDUCTOR_PAPER_TTL_MS) outcome = 'EXPIRED';
+    if (outcome) {
+      entry.outcome = outcome;
+      entry.resolvedAt = nowMs;
+      entry.exitPrice = price;
+      entry.pnlPct = pnl;
+      changed = true;
+    }
+  }
+  if (advancePaperVariants(entry, pnl, nowMs)) changed = true;
+  return changed;
 }
 
 export interface ConductorJournalSummary {
@@ -366,5 +418,108 @@ export function summarizeConductorJournal(entries: ConductorJournalEntry[]): Con
     rejectWouldWinRatePct: rj.winRatePct,
     approveAvgPnlPct: ap.avgPnlPct,
     rejectAvgPnlPct: rj.avgPnlPct,
+  };
+}
+
+// Policy lab: replays every paper-tracked APPROVE across a grid of
+// (confidence threshold x TP/SL ratio) variants and trend alignment, so the
+// winning policy is read off data instead of guessed.
+const CONDUCTOR_BULLISH_REGIMES = new Set(['BULL_EXPANSION', 'BTC_BOUNCE_REVERSAL']);
+const CONDUCTOR_BEARISH_REGIMES = new Set(['MARKET_FLUSH_SHORT']);
+
+export function conductorTrendAlignment(
+  side: 'LONG' | 'SHORT',
+  regime?: string
+): 'aligned' | 'counter' | null {
+  if (!regime) return null;
+  const bullish = CONDUCTOR_BULLISH_REGIMES.has(regime);
+  const bearish = CONDUCTOR_BEARISH_REGIMES.has(regime);
+  if (side === 'LONG') return bullish ? 'aligned' : bearish ? 'counter' : null;
+  return bearish ? 'aligned' : bullish ? 'counter' : null;
+}
+
+export const CONDUCTOR_POLICY_LAB_THRESHOLDS = [0.5, 0.6, 0.7, 0.75] as const;
+
+export interface ConductorPolicyLabRow {
+  threshold: number;
+  tpSlRatio: number;
+  trades: number;
+  tp: number;
+  sl: number;
+  winRatePct: number | null;
+  /** Mean gross result per trade: +SL*ratio on TP, -SL on SL (fees excluded). */
+  expectancyPct: number | null;
+}
+
+export interface ConductorPolicyLabTrendRow {
+  mode: 'aligned' | 'counter';
+  tpSlRatio: number;
+  trades: number;
+  tp: number;
+  sl: number;
+  winRatePct: number | null;
+}
+
+export interface ConductorPolicyLab {
+  thresholds: number[];
+  ratios: number[];
+  rows: ConductorPolicyLabRow[];
+  trendRows: ConductorPolicyLabTrendRow[];
+  entriesWithVariants: number;
+}
+
+function tallyVariantOutcomes(
+  entries: ConductorJournalEntry[],
+  ratio: number
+): { trades: number; tp: number; sl: number; winRatePct: number | null; expectancyPct: number | null } {
+  let tp = 0;
+  let sl = 0;
+  let pnlSum = 0;
+  for (const e of entries) {
+    if (e.decision !== 'APPROVE') continue;
+    const out = e.variantOutcomes?.[String(ratio)];
+    if (out === 'TP') {
+      tp += 1;
+      pnlSum += e.slDistancePct * ratio;
+    } else if (out === 'SL') {
+      sl += 1;
+      pnlSum -= e.slDistancePct;
+    }
+  }
+  const trades = tp + sl;
+  return {
+    trades,
+    tp,
+    sl,
+    winRatePct: trades > 0 ? Number(((tp / trades) * 100).toFixed(1)) : null,
+    expectancyPct: trades > 0 ? Number((pnlSum / trades).toFixed(2)) : null,
+  };
+}
+
+export function summarizeConductorPolicyLab(entries: ConductorJournalEntry[]): ConductorPolicyLab {
+  const tracked = entries.filter((e) => e.variantOutcomes);
+  const rows: ConductorPolicyLabRow[] = [];
+  for (const threshold of CONDUCTOR_POLICY_LAB_THRESHOLDS) {
+    const pool = tracked.filter((e) => e.confidence >= threshold);
+    for (const ratio of CONDUCTOR_PAPER_TP_SL_VARIANTS) {
+      rows.push({ threshold, tpSlRatio: ratio, ...tallyVariantOutcomes(pool, ratio) });
+    }
+  }
+  const baseThreshold = CONDUCTOR_POLICY_LAB_THRESHOLDS[0];
+  const basePool = tracked.filter((e) => e.confidence >= baseThreshold);
+  const trendRows: ConductorPolicyLabTrendRow[] = [];
+  for (const mode of ['aligned', 'counter'] as const) {
+    const pool = basePool.filter((e) => conductorTrendAlignment(e.side, e.marketRegime) === mode);
+    for (const ratio of CONDUCTOR_PAPER_TP_SL_VARIANTS) {
+      const t = tallyVariantOutcomes(pool, ratio);
+      trendRows.push({ mode, tpSlRatio: ratio, trades: t.trades, tp: t.tp, sl: t.sl, winRatePct: t.winRatePct });
+    }
+  }
+  return {
+    thresholds: [...CONDUCTOR_POLICY_LAB_THRESHOLDS],
+    ratios: [...CONDUCTOR_PAPER_TP_SL_VARIANTS],
+    rows,
+    trendRows,
+    entriesWithVariants: tracked.length,
   };
 }

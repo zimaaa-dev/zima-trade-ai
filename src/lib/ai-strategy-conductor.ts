@@ -265,9 +265,70 @@ export const NEXT_GEN_ALPHA_STRATEGIES_3: StrategySeedSpec[] = [
   },
 ];
 
+/**
+ * Experiment clones: keeper bots duplicated with different exit/sizing knobs —
+ * Fast-TP (closer take-profit, smaller risk) vs Wide-TP (further take-profit,
+ * larger risk). Same signal engine, so one market signal yields comparable
+ * A/B trades for the strategy grid.
+ */
+const EXPERIMENT_CLONE_BASE_IDS = [
+  'agent-onnx-ppo-v2',
+  'strat-btc-bounce-hunter',
+  'strat-gold-safe-haven',
+  'strat-liq-cascade-hunter',
+  'strat-oi-cvd-divergence',
+  'strat-btc-beta-rotation',
+] as const;
+
+function cloneStrategySeed(base: StrategySeedSpec, over: Partial<StrategySeedSpec>): StrategySeedSpec {
+  return {
+    ...base,
+    ...over,
+    preferredEvents: [...base.preferredEvents],
+    weights: { ...base.weights },
+    allowedSymbols: [...base.allowedSymbols],
+  };
+}
+
+function buildExperimentClonesFor(base: StrategySeedSpec): StrategySeedSpec[] {
+  const fastTp = Number(clampNum(base.targetTpPct - 0.45, 2.2, 3.55).toFixed(2));
+  const wideTp = Number(clampNum(base.targetTpPct + 0.55, 2.2, 3.55).toFixed(2));
+  const ratioFor = (tp: number) => Number(clampNum(base.tpSlRatio * (tp / base.targetTpPct), 1.2, 2.3).toFixed(2));
+  return [
+    cloneStrategySeed(base, {
+      agentId: `${base.agentId}-fast`,
+      name: `${base.name} · Fast-TP`,
+      targetTpPct: fastTp,
+      tpSlRatio: ratioFor(fastTp),
+      atrMultiplier: Number(clampNum(base.atrMultiplier * 0.85, 1.0, 2.0).toFixed(2)),
+      riskPerTradePct: Number(clampNum(base.riskPerTradePct - 0.1, 0.65, 1.05).toFixed(2)),
+      maxConcurrentPositions: 1,
+      defaultEnabled: true,
+    }),
+    cloneStrategySeed(base, {
+      agentId: `${base.agentId}-wide`,
+      name: `${base.name} · Wide-TP`,
+      targetTpPct: wideTp,
+      tpSlRatio: ratioFor(wideTp),
+      atrMultiplier: Number(clampNum(base.atrMultiplier * 1.15, 1.0, 2.0).toFixed(2)),
+      riskPerTradePct: Number(clampNum(base.riskPerTradePct + 0.1, 0.65, 1.05).toFixed(2)),
+      maxConcurrentPositions: 1,
+      defaultEnabled: true,
+    }),
+  ];
+}
+
+export const EXPERIMENT_BOT_CLONES: StrategySeedSpec[] = [
+  ...STRATEGY_CATALOG_14,
+  ...NEXT_GEN_ALPHA_STRATEGIES_3,
+]
+  .filter((s) => (EXPERIMENT_CLONE_BASE_IDS as readonly string[]).includes(s.agentId))
+  .flatMap((base) => buildExperimentClonesFor(base));
+
 export const FULL_STRATEGY_CATALOG: StrategySeedSpec[] = [
   ...STRATEGY_CATALOG_14,
   ...NEXT_GEN_ALPHA_STRATEGIES_3,
+  ...EXPERIMENT_BOT_CLONES,
 ];
 
 /**
@@ -526,8 +587,9 @@ export function evaluateSameDirectionCorrelationCap(params: {
 
 /**
  * Dynamic same-direction crypto correlation cap scaled with total slot budget.
- * Strictly caps correlated one-way crypto exposure at <= 3 positions during the day (<= 2 at night)
- * so BTC sell-offs never drag 4–5+ simultaneous LONGs into correlated drawdown.
+ * Caps correlated one-way crypto exposure at <= 6 positions with a 10-slot budget
+ * (<= 4 with 6–9 slots, <= 3 with 4–5, <= 2 at night) so BTC sell-offs never
+ * drag every simultaneous LONG into one correlated drawdown.
  */
 export function resolveCorrelationCapBySlots(
   maxAllowedOpenPositions: number,
@@ -539,6 +601,7 @@ export function resolveCorrelationCapBySlots(
   if (isNightSession) {
     return 2;
   }
+  if (maxAllowedOpenPositions >= 10) return 6;
   if (maxAllowedOpenPositions >= 6) return 4;
   if (maxAllowedOpenPositions >= 4) return 3;
   return 2;

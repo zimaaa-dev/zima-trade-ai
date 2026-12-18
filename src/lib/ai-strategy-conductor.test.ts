@@ -326,6 +326,11 @@ test('resolveCorrelationCapBySlots and evaluateStalePositionExit prevent multi-d
   assert.equal(resolveCorrelationCapBySlots(3, true), 2);
   assert.equal(resolveCorrelationCapBySlots(2, false), 1);
   assert.equal(resolveCorrelationCapBySlots(2, true), 1);
+  // 10-slot experiment budget: up to 6 same-direction during the day, still 2 at night
+  assert.equal(resolveCorrelationCapBySlots(10, false), 6);
+  assert.equal(resolveCorrelationCapBySlots(10, true), 2);
+  assert.equal(resolveCorrelationCapBySlots(8, false), 4);
+  assert.equal(resolveCorrelationCapBySlots(9, false), 4);
 
   const now = 1795341600000;
   // 18h held ETHUSDT in micro-TP zone (+0.28%) must NOT close in a micro-TP
@@ -817,11 +822,12 @@ test('evaluateConsecutiveLossGuard enforces 2-loss direction pause (45m), 3-loss
   assert.equal(afterShortWinDirReset.allowed, true);
 });
 
-test('NEXT_GEN_ALPHA_STRATEGIES_3 start safely in SHADOW mode and extend FULL_STRATEGY_CATALOG to 6 distinct strategies', () => {
+test('NEXT_GEN_ALPHA_STRATEGIES_3 extend the keepers to 6; FULL_STRATEGY_CATALOG adds the 12 experiment clones', () => {
   assert.equal(NEXT_GEN_ALPHA_STRATEGIES_3.length, 3);
-  assert.equal(FULL_STRATEGY_CATALOG.length, 6);
+  assert.equal(STRATEGY_CATALOG_14.length + NEXT_GEN_ALPHA_STRATEGIES_3.length, 6);
+  assert.equal(FULL_STRATEGY_CATALOG.length, 18);
   const ids = new Set(FULL_STRATEGY_CATALOG.map((s) => s.agentId));
-  assert.equal(ids.size, 6);
+  assert.equal(ids.size, 18);
 
   for (const s of NEXT_GEN_ALPHA_STRATEGIES_3) {
     assert.equal(s.defaultMode, 'SHADOW');
@@ -942,3 +948,31 @@ test('parseAiConductorResponse blocks LLM mutations without fresh closed trades 
   assert.equal(parsed.mutations[0].agentId, 'strat-liq-cascade-hunter');
 });
 
+
+test('experiment clones: 2 per keeper, unique ids, params inside reload validation bounds', () => {
+  const ids = FULL_STRATEGY_CATALOG.map((s) => s.agentId);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(ids.length, 6 + 12); // 6 keepers + 2 clones each
+  const keepers = ['agent-onnx-ppo-v2', 'strat-btc-bounce-hunter', 'strat-gold-safe-haven',
+    'strat-liq-cascade-hunter', 'strat-oi-cvd-divergence', 'strat-btc-beta-rotation'];
+  for (const baseId of keepers) {
+    const base = FULL_STRATEGY_CATALOG.find((s) => s.agentId === baseId)!;
+    const fast = FULL_STRATEGY_CATALOG.find((s) => s.agentId === `${baseId}-fast`)!;
+    const wide = FULL_STRATEGY_CATALOG.find((s) => s.agentId === `${baseId}-wide`)!;
+    assert.ok(fast && wide, `clones exist for ${baseId}`);
+    // same signal engine, different exit/sizing knobs
+    assert.equal(fast.engineType, base.engineType);
+    assert.equal(wide.engineType, base.engineType);
+    assert.deepEqual(fast.allowedSymbols, base.allowedSymbols);
+    assert.ok(fast.targetTpPct < base.targetTpPct && base.targetTpPct < wide.targetTpPct);
+    assert.ok(fast.riskPerTradePct <= base.riskPerTradePct && wide.riskPerTradePct >= base.riskPerTradePct);
+    for (const c of [fast, wide]) {
+      // ranges the runtime-state loader accepts; outside them a saved agent resets to seed
+      assert.ok(c.tpSlRatio >= 1.2 && c.tpSlRatio <= 2.3, `${c.agentId} tpSlRatio ${c.tpSlRatio}`);
+      assert.ok(c.riskPerTradePct >= 0.65 && c.riskPerTradePct <= 1.05, `${c.agentId} risk ${c.riskPerTradePct}`);
+      assert.ok(c.targetTpPct >= 2.2 && c.targetTpPct <= 3.55, `${c.agentId} tp ${c.targetTpPct}`);
+      assert.ok(c.confidenceThreshold >= 0.26);
+      assert.equal(c.defaultEnabled, true);
+    }
+  }
+});

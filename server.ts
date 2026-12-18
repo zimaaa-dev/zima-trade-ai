@@ -342,9 +342,12 @@ import {
   rememberConductorVerdict,
   confidenceRiskMultiplier,
   confidenceAllowsRealEntry,
-  CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE,
+  realEntryMinConfidence,
   updatePaperEntry,
+  createPaperVariantOutcomes,
+  paperEntryStillTracking,
   summarizeConductorJournal,
+  summarizeConductorPolicyLab,
   type ConductorJournalEntry,
   type ConductorVerdict,
   type ConductorCandidateInput,
@@ -845,6 +848,15 @@ process.on('unhandledRejection', (reason) => {
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+/** Env override for numeric tuning knobs: fallback when unset or not a positive number. */
+const envPositiveNumber = (name: string, fallback: number): number => {
+  const raw = Number(process.env[name]);
+  return Number.isFinite(raw) && raw > 0 ? raw : fallback;
+};
+/** Concurrent-position budget on a normal balance (1 slot on micro-balances <= $30). */
+const BASE_MAX_OPEN_SLOTS = 10;
+const resolveBaseMaxOpenSlots = (effectiveCapUsdt: number): number =>
+  effectiveCapUsdt <= 30 ? 1 : BASE_MAX_OPEN_SLOTS;
 const PROD_NODE_URL = (process.env.PROD_NODE_URL || '').replace(/\/+$/, '');
 const SERVICE_SECRET = (process.env.ZIMA_SERVICE_SECRET || process.env.WATCHDOG_SECRET || '').trim();
 
@@ -6067,15 +6079,22 @@ function computeSystemRealTimeDrawdownState(nowTs: number = Date.now()) {
     );
   }
 
-  const killThresholdPct =
-    systemState.mode === 'LIVE' && systemState.okxDemoTrading === false ? 2.0 : 3.0;
+  // Real-money sessions keep tight stop-cranks; the demo data-collection account
+  // runs wide (yellow 10% / kill 20%) so a losing streak cannot freeze the day
+  // before enough trades accumulate. Override: ZIMA_DD_YELLOW_PCT, ZIMA_DD_KILL_PCT.
+  const isRealMoneySession = systemState.mode === 'LIVE' && systemState.okxDemoTrading === false;
+  const killThresholdPct = envPositiveNumber('ZIMA_DD_KILL_PCT', isRealMoneySession ? 2.0 : 20.0);
+  const yellowThresholdPct = Math.min(
+    envPositiveNumber('ZIMA_DD_YELLOW_PCT', isRealMoneySession ? 1.8 : 10.0),
+    killThresholdPct
+  );
 
   const ddCtrl = evaluateRealTimeDrawdownControl({
     capitalUsdt: systemState.capitalUsdt,
     realizedDailyPnlUsdt,
     unrealizedPnlUsdt,
     dailyPeakPnlUsdt: systemState.dailyPeakPnlUsdt || 0,
-    yellowThresholdPct: 1.8,
+    yellowThresholdPct,
     killThresholdPct,
   });
 
@@ -7608,8 +7627,12 @@ function recordClosedPosition(
     const prevCd = symbolCooldowns[pos.symbol];
     if (effectiveExitReason === 'SL_HIT' && trade.netPnlUsdt <= 0) {
       const nextConsecutiveSl = (prevCd?.consecutiveSlCount || 0) + 1;
-      // 45 min cooldown after 1st SL; 90 min StoplossGuard after 2+ consecutive SLs on the same coin
-      const cooldownMs = nextConsecutiveSl >= 2 ? 90 * 60 * 1000 : 45 * 60 * 1000;
+      // SL cooldown (15 min) and StoplossGuard after 2+ consecutive SLs on the same coin (30 min);
+      // override: ZIMA_SL_COOLDOWN_MIN, ZIMA_SL2_COOLDOWN_MIN.
+      const cooldownMs =
+        nextConsecutiveSl >= 2
+          ? envPositiveNumber('ZIMA_SL2_COOLDOWN_MIN', 30) * 60 * 1000
+          : envPositiveNumber('ZIMA_SL_COOLDOWN_MIN', 15) * 60 * 1000;
       symbolCooldowns[pos.symbol] = {
         symbol: pos.symbol,
         untilTs: nowTs + cooldownMs,
@@ -7618,10 +7641,10 @@ function recordClosedPosition(
         lastClosedAt: nowTs,
       };
     } else if (effectiveExitReason === 'TP_HIT' && trade.netPnlUsdt > 0) {
-      // 25 min post-win cooldown (Freqtrade NFI standard) to prevent re-entering at the top of the same wave
+      // Post-win cooldown so the same wave top is not re-entered; override: ZIMA_TP_COOLDOWN_MIN.
       symbolCooldowns[pos.symbol] = {
         symbol: pos.symbol,
-        untilTs: nowTs + 25 * 60 * 1000,
+        untilTs: nowTs + envPositiveNumber('ZIMA_TP_COOLDOWN_MIN', 10) * 60 * 1000,
         lastExitReason: effectiveExitReason,
         consecutiveSlCount: 0,
         lastClosedAt: nowTs,
@@ -8942,12 +8965,12 @@ async function runBotEngineCycle() {
       nightModeEnabled: systemState.nightModeEnabled !== false,
       baseMaxSpreadBps: 8.0,
     });
-    // Up to 7 concurrent positions on normal balances (1 on micro-balances <= $30 USDT);
+    // Up to 10 concurrent positions on normal balances (1 on micro-balances <= $30 USDT);
     // the night session still applies the tighter session cap from getMskSessionRiskProfile.
-    const baseMaxAllowedOpen = effectiveCap <= 30 ? 1 : 7;
+    const baseMaxAllowedOpen = resolveBaseMaxOpenSlots(effectiveCap);
     const nightAdjustedCap =
       sessionRisk.maxConcurrentPositionsCap !== null
-        ? Math.min(7, sessionRisk.maxConcurrentPositionsCap)
+        ? Math.min(BASE_MAX_OPEN_SLOTS, sessionRisk.maxConcurrentPositionsCap)
         : baseMaxAllowedOpen;
     const maxAllowedOpenPositions =
       cycleDdCtrl.maxOpenPositionsCap !== null
@@ -9176,7 +9199,9 @@ async function runBotEngineCycle() {
         // Fail-open: an empty filtered pool must never feed undefined into the batch.
         const tradableBatchPool = filteredBatchPool.length > 0 ? filteredBatchPool : batchPool;
 
-        // Single-scan 8-symbol market batch shared across all active strategies
+        // Single-scan market batch shared across all active strategies: the whole
+        // current universe (15 symbols) so every cycle can consider every candidate.
+        const BATCH_SCAN_SIZE = 15;
         const batchSet = new Set<string>();
         const tgSignalSymbols = systemState.parsedNewsFeed
           .filter(
@@ -9192,10 +9217,10 @@ async function runBotEngineCycle() {
         for (const tgSym of tgSignalSymbols) {
           if (batchSet.size < 3) batchSet.add(tgSym);
         }
-        if (batchSet.size < 8 && tradableBatchPool.length > 0) {
+        if (batchSet.size < BATCH_SCAN_SIZE && tradableBatchPool.length > 0) {
           batchSet.add(tradableBatchPool[0]);
         }
-        for (let i = 0; i < tradableBatchPool.length && batchSet.size < 8; i++) {
+        for (let i = 0; i < tradableBatchPool.length && batchSet.size < BATCH_SCAN_SIZE; i++) {
           batchSet.add(tradableBatchPool[(tournamentScanCursor + i) % tradableBatchPool.length]);
         }
         tournamentScanCursor = (tournamentScanCursor + 5) % Math.max(1, tradableBatchPool.length);
@@ -9909,9 +9934,11 @@ async function runBotEngineCycle() {
           // Journal every fresh verdict and paper-track the candidate with the bot's
           // SL/TP distances — this measures whether REJECTs avoid losers (see summary).
           if (verdict && !verdict.fromCache) {
-            // Dedup: one journal entry per symbol+side per 30 min keeps stats clean.
+            // Dedup: one journal entry per symbol+side per window (10 min) keeps stats clean;
+            // override: ZIMA_JOURNAL_DEDUP_MIN.
+            const journalDedupMs = envPositiveNumber('ZIMA_JOURNAL_DEDUP_MIN', 10) * 60_000;
             const journalDup = (systemState.conductorJournal || []).some(
-              (e) => e.symbol === targetSymbol && e.side === side && Date.now() - e.ts < 30 * 60_000
+              (e) => e.symbol === targetSymbol && e.side === side && Date.now() - e.ts < journalDedupMs
             );
             if (!journalDup) {
             systemState.conductorJournal.unshift({
@@ -9934,6 +9961,8 @@ async function runBotEngineCycle() {
               orderFlowAdvisory: orderFlowAdvisories.length
                 ? orderFlowAdvisories.join('; ').slice(0, 340)
                 : undefined,
+              variantOutcomes: createPaperVariantOutcomes(),
+              marketRegime: systemState.currentAiConductorDecision?.primaryEvent ?? undefined,
             });
             if (systemState.conductorJournal.length > 500) systemState.conductorJournal.pop();
             }
@@ -9999,8 +10028,9 @@ async function runBotEngineCycle() {
             rttMs: systemState.pings.okx,
           });
           // Sub-threshold APPROVE: journaled above (paper tracking continues) but
-          // no real order — zero-expectancy approvals bleed fees/slippage.
-          if (!confidenceAllowsRealEntry(verdict!.confidence)) {
+          // no real order. Threshold is env-tunable via ZIMA_REAL_MIN_CONFIDENCE.
+          const minRealEntryConfidence = realEntryMinConfidence();
+          if (!confidenceAllowsRealEntry(verdict!.confidence, minRealEntryConfidence)) {
             addBotLog({
               botId: actingBot.agentId,
               botName: actingBot.name,
@@ -10008,7 +10038,7 @@ async function runBotEngineCycle() {
               symbol: targetSymbol,
               side,
               price: side === 'LONG' ? bestAsk : bestBid,
-              message: `Бумажный мониторинг: одобрение с уверенностью ${verdict!.confidence.toFixed(2)} ниже боевого порога ${CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE} — реальный вход не открывается.`,
+              message: `Бумажный мониторинг: одобрение с уверенностью ${verdict!.confidence.toFixed(2)} ниже боевого порога ${minRealEntryConfidence} — реальный вход не открывается.`,
               rttMs: systemState.pings.okx,
             });
             savePersistedState();
@@ -10540,6 +10570,18 @@ app.get('/api/bots/state', (_req: Request, res: Response) => {
     policyStats: systemState.policyStats,
     conductorJournal: summarizeConductorJournal(systemState.conductorJournal || []),
     conductorJournalRecent: (systemState.conductorJournal || []).slice(0, 20),
+    conductorPolicyLab: summarizeConductorPolicyLab(systemState.conductorJournal || []),
+    maxOpenSlots: (() => {
+      const effCap = Math.max(1, systemState.capitalUsdt + systemState.totalRealizedPnlUsdt);
+      const base = resolveBaseMaxOpenSlots(effCap);
+      const session = getMskSessionRiskProfile({
+        nowTs: Date.now(),
+        nightModeEnabled: systemState.nightModeEnabled !== false,
+        baseMaxSpreadBps: 8.0,
+      });
+      const ddCap = systemState.drawdownThrottleLevel === 'YELLOW_THROTTLE' ? 2 : base;
+      return Math.min(base, session.maxConcurrentPositionsCap ?? base, ddCap);
+    })(),
     hourlyUniverse: hourlyUniverse
       ? { symbols: hourlyUniverse.symbols, minutesLeft: Math.max(0, Math.round((hourlyUniverse.expiresAt - Date.now()) / 60000)) }
       : null,
@@ -11099,9 +11141,9 @@ async function resolveConductorJournalPaper(): Promise<void> {
   const now = Date.now();
   if (now - lastConductorJournalResolveAt < 30_000) return;
   lastConductorJournalResolveAt = now;
-  const open = (systemState.conductorJournal || []).filter((e) => e.outcome === 'OPEN');
+  const open = (systemState.conductorJournal || []).filter((e) => paperEntryStillTracking(e));
   if (open.length === 0) return;
-  const symbols = [...new Set(open.map((e) => e.symbol))].slice(0, 20);
+  const symbols = [...new Set(open.map((e) => e.symbol))].slice(0, 40);
   let changed = false;
   for (const symbol of symbols) {
     try {
