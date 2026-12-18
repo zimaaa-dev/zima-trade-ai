@@ -47,6 +47,7 @@ export interface ConductorMarketContextInput {
   blockedSymbols?: string[];
   policyAdvisories?: string[]; // deterministic policy vetoes demoted to advice for the conductor
   orderFlowAdvisories?: string[]; // public flow slices (liquidations/taker flow/OI/smartmoney), advisory only
+  kronosAdvisory?: string | null; // Kronos K-line model forecast line (sidecar), advisory only
   marketNewsScore?: number | null;
   strongestNews?: ConductorNewsItemInput[];
   openPositionsCount: number;
@@ -111,6 +112,9 @@ export function buildConductorDecisionPrompt(input: {
     (m.orderFlowAdvisories && m.orderFlowAdvisories.length > 0)
       ? `ПОТОК И КОНСЕНСУС (публичные данные OKX по кандидату, справочно): ${m.orderFlowAdvisories.join('; ')}`
       : 'потоковых данных по кандидату нет',
+    m.kronosAdvisory
+      ? `ПРОГНОЗ KRONOS (модель, обученная на свечах; справочно): ${m.kronosAdvisory}`
+      : 'прогноза Kronos по кандидату нет',
     `открыто позиций: ${m.openPositionsCount} (лимит ${m.maxConcurrentPositions ?? '?'})`,
     `новостной скор рынка=${m.marketNewsScore ?? '?'}`,
     '',
@@ -309,6 +313,10 @@ export interface ConductorJournalEntry {
   variantOutcomes?: Record<string, ConductorPaperOutcome>;
   /** Market regime tag at verdict time (primaryEvent) for trend-alignment slicing. */
   marketRegime?: string;
+  /** Kronos sidecar forecast the conductor saw (numbers only) — lets the policy lab test its value. */
+  kronosExpectedMovePct?: number;
+  kronosProbUpPct?: number;
+  kronosDirection?: 'UP' | 'DOWN' | 'FLAT';
 }
 
 export const CONDUCTOR_PAPER_TTL_MS = 24 * 60 * 60 * 1000;

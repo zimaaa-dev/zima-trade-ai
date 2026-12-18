@@ -31,6 +31,11 @@ data/parquet/
 # Trained Binary Weights (tracked via SHA-256 manifest or GitHub Releases)
 models/*.onnx
 
+# Kronos sidecar: local venv, HuggingFace weights cache, pid
+.kronos-venv/
+data/kronos-cache/
+data/kronos-sidecar.pid
+
 # OS, Artifacts & Logs
 .DS_Store
 *.log

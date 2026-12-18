@@ -108,6 +108,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ okxDemoTrading }) 
   const labTrendRows: any[] = Array.isArray(policyLab?.trendRows) ? policyLab.trendRows : [];
   const labRatios: number[] = Array.isArray(policyLab?.ratios) ? policyLab.ratios : [];
   const labThresholds: number[] = Array.isArray(policyLab?.thresholds) ? policyLab.thresholds : [];
+  const kronos = botsState?.kronos || null;
+  const kronosLine = !kronos
+    ? 'Kronos-прогноз: статус недоступен'
+    : kronos.enabled === false
+      ? 'Kronos-прогноз: выключен'
+      : kronos.lastForecastAt
+        ? `Kronos-прогноз: активен (${kronos.predLenBars} баров, ${kronos.samples} путей), последний — ${kronos.lastForecastSymbol} в ${new Date(kronos.lastForecastAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}${kronos.lastError ? `; последняя ошибка: ${kronos.lastError}` : ''}`
+        : kronos.lastError
+          ? `Kronos-прогноз: не готов — ${kronos.lastError}`
+          : 'Kronos-прогноз: sidecar запущен, ждём первого прогноза';
   const positionsCount = positions.length;
   const marginSum = positions.reduce((s, p) => s + (Number(p.marginUsdt) || 0), 0);
   const uplSum = positions.reduce(
@@ -332,6 +342,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ okxDemoTrading }) 
 
       {/* Paper policy lab: which (confidence gate × TP/SL ratio) would have won */}
       <Card title="Полигон политик — бумажный учёт вердиктов дирижёра">
+        <p className="text-[11px] text-slate-500 mb-2">{kronosLine}</p>
         {labRows.length === 0 || labThresholds.length === 0 ? (
           <p className="text-sm text-slate-500 py-4 text-center">
             Данных пока нет — полигон заполняется с новых вердиктов

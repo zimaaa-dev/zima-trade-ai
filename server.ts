@@ -7,7 +7,7 @@ import https from 'https';
 import os from 'os';
 import dns from 'dns';
 import dotenv from 'dotenv';
-import { exec, execFile, execSync } from 'child_process';
+import { exec, execFile, execSync, spawn } from 'child_process';
 import util from 'util';
 const execPromise = util.promisify(exec);
 const execFilePromise = util.promisify(execFile);
@@ -353,6 +353,12 @@ import {
   type ConductorCandidateInput,
   type ConductorMarketContextInput,
 } from './src/lib/conductor-decider.ts';
+import {
+  parseKronosForecastResponse,
+  formatKronosAdvisory,
+  kronosJournalFields,
+  type KronosForecast,
+} from './src/lib/kronos-forecast.ts';
 import {
   buildOrderFlowAdvisories,
   parseOrbitSentiment,
@@ -9890,6 +9896,8 @@ async function runBotEngineCycle() {
           const sameSymbolNews = liveNewsForGate.strongestItems.filter((n) => n.symbol === targetSymbol);
           const otherNews = liveNewsForGate.strongestItems.filter((n) => n.symbol !== targetSymbol);
           const orderFlowAdvisories = await fetchOrderFlowAdvisories(targetSymbol);
+          // Kronos K-line forecast (advisory): cached 10 min per symbol, fail-open (null when sidecar is unavailable).
+          const kronosForecast = await fetchKronosForecast(targetSymbol);
           const verdict = await runConductorEntryVerdict(
             {
               symbol: targetSymbol,
@@ -9925,6 +9933,7 @@ async function runBotEngineCycle() {
               blockedSymbols: systemState.currentAiConductorDecision?.blockedSymbols ?? [],
               policyAdvisories: (bestCandidate as any).policyAdvisory ? [String((bestCandidate as any).policyAdvisory)] : [],
               orderFlowAdvisories,
+              kronosAdvisory: formatKronosAdvisory(kronosForecast),
               marketNewsScore: liveNewsForGate.marketNewsScore,
               strongestNews: [...sameSymbolNews, ...otherNews].slice(0, 8),
               openPositionsCount: systemState.activePositions.length,
@@ -9961,6 +9970,7 @@ async function runBotEngineCycle() {
               orderFlowAdvisory: orderFlowAdvisories.length
                 ? orderFlowAdvisories.join('; ').slice(0, 340)
                 : undefined,
+              ...kronosJournalFields(kronosForecast),
               variantOutcomes: createPaperVariantOutcomes(),
               marketRegime: systemState.currentAiConductorDecision?.primaryEvent ?? undefined,
             });
@@ -10571,6 +10581,13 @@ app.get('/api/bots/state', (_req: Request, res: Response) => {
     conductorJournal: summarizeConductorJournal(systemState.conductorJournal || []),
     conductorJournalRecent: (systemState.conductorJournal || []).slice(0, 20),
     conductorPolicyLab: summarizeConductorPolicyLab(systemState.conductorJournal || []),
+    kronos: {
+      ...kronosStatus,
+      cachedForecasts: kronosForecastCache.size,
+      ttlMin: envPositiveNumber('ZIMA_KRONOS_TTL_MIN', 10),
+      predLenBars: KRONOS_PRED_LEN,
+      samples: KRONOS_SAMPLES,
+    },
     maxOpenSlots: (() => {
       const effCap = Math.max(1, systemState.capitalUsdt + systemState.totalRealizedPnlUsdt);
       const base = resolveBaseMaxOpenSlots(effCap);
@@ -11133,6 +11150,198 @@ async function fetchOrderFlowAdvisories(symbol: string): Promise<string[]> {
   if (orderFlowAdvisoryCache.size > 64) orderFlowAdvisoryCache.clear();
   orderFlowAdvisoryCache.set(symbol, { at: Date.now(), advisories });
   return advisories;
+}
+
+// ==== Kronos forecast sidecar (kronos_sidecar/server.py, K-line foundation model) ====
+// Advisory feature only: the forecast goes into the conductor prompt and the paper journal.
+// Fail-open: when the sidecar is down or still loading, trading continues without a forecast.
+const KRONOS_SIDECAR_URL = (process.env.ZIMA_KRONOS_URL || 'http://127.0.0.1:8765').replace(/\/+$/, '');
+const KRONOS_ENABLED = process.env.ZIMA_KRONOS_ENABLED !== '0';
+const KRONOS_PRED_LEN = Math.max(1, Math.min(32, Math.floor(Number(process.env.ZIMA_KRONOS_PRED_LEN) || 8)));
+const KRONOS_SAMPLES = Math.max(1, Math.min(5, Math.floor(Number(process.env.ZIMA_KRONOS_SAMPLES) || 3)));
+const KRONOS_LOOKBACK_BARS = 300; // 15m bars; Kronos max context is 512
+const kronosForecastCache = new Map<string, { at: number; forecast: KronosForecast | null }>();
+const kronosStatus = {
+  enabled: KRONOS_ENABLED,
+  url: KRONOS_SIDECAR_URL,
+  sidecarPid: null as number | null,
+  lastReadyAt: null as number | null,
+  lastForecastAt: null as number | null,
+  lastForecastSymbol: null as string | null,
+  lastError: null as string | null,
+  lastErrorAt: null as number | null,
+};
+
+function kronosSetError(msg: string): void {
+  kronosStatus.lastError = msg.slice(0, 300);
+  kronosStatus.lastErrorAt = Date.now();
+}
+
+async function fetchKronosSidecar(pathname: string, init: RequestInit | undefined, timeoutMs: number): Promise<any | null> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const res = await fetch(KRONOS_SIDECAR_URL + pathname, { ...(init || {}), signal: ctl.signal });
+    const text = await res.text();
+    let json: any = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+    if (!res.ok || !json) {
+      kronosSetError(`${pathname} HTTP ${res.status}: ${String(json?.error || text).slice(0, 200)}`);
+      return null;
+    }
+    return json;
+  } catch (err: any) {
+    kronosSetError(`${pathname}: ${err?.name || 'Error'} ${err?.message || ''}`.trim());
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchKronosForecast(symbol: string): Promise<KronosForecast | null> {
+  if (!KRONOS_ENABLED) return null;
+  const key = symbol.toUpperCase();
+  const ttlMs = envPositiveNumber('ZIMA_KRONOS_TTL_MIN', 10) * 60_000;
+  const cached = kronosForecastCache.get(key);
+  // Positive forecasts live for TTL; misses/failures are retried after 60s.
+  if (cached && Date.now() - cached.at < (cached.forecast ? ttlMs : 60_000)) return cached.forecast;
+  const remember = (forecast: KronosForecast | null): KronosForecast | null => {
+    if (kronosForecastCache.size > 128) kronosForecastCache.clear();
+    kronosForecastCache.set(key, { at: Date.now(), forecast });
+    return forecast;
+  };
+  try {
+    const bars = await fetchRealBybitKlines(key, '15', KRONOS_LOOKBACK_BARS);
+    if (bars.length < 64) return remember(null);
+    const payload = {
+      symbol: key,
+      bars: bars.map((b) => [b.timestamp, b.open, b.high, b.low, b.close, b.volume]),
+      pred_len: KRONOS_PRED_LEN,
+      samples: KRONOS_SAMPLES,
+    };
+    const raw = await fetchKronosSidecar(
+      '/forecast',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) },
+      25_000
+    );
+    const forecast = parseKronosForecastResponse(raw, key);
+    if (forecast) {
+      kronosStatus.lastForecastAt = forecast.atMs;
+      kronosStatus.lastForecastSymbol = key;
+      kronosStatus.lastReadyAt = forecast.atMs;
+      kronosStatus.lastError = null;
+      kronosStatus.lastErrorAt = null;
+    }
+    return remember(forecast);
+  } catch (err: any) {
+    kronosSetError(`forecast ${key}: ${err?.message || err}`);
+    return remember(null);
+  }
+}
+
+const KRONOS_PID_FILE = path.join(process.cwd(), 'data', 'kronos-sidecar.pid');
+const KRONOS_LOG_FILE = path.join(process.cwd(), 'data', 'kronos-sidecar.log');
+
+// Starts the Python Kronos sidecar at boot. If .kronos-venv is missing and autosetup is
+// allowed (default), runs kronos_sidecar/setup.sh in the background and launches afterwards.
+// Everything is fail-open: no venv/torch/model simply means no Kronos line in the prompt.
+function startKronosSidecar(): void {
+  if (!KRONOS_ENABLED) return;
+  const root = process.cwd();
+  const script = path.join(root, 'kronos_sidecar', 'server.py');
+  if (!fs.existsSync(script)) return;
+  try {
+    fs.mkdirSync(path.join(root, 'data'), { recursive: true });
+  } catch {
+    // ignore
+  }
+  let logTarget: number | 'ignore' = 'ignore';
+  try {
+    logTarget = fs.openSync(KRONOS_LOG_FILE, 'a');
+  } catch {
+    logTarget = 'ignore';
+  }
+  // A sidecar from the previous pm2 boot may still hold the port: stop it via the pid file.
+  try {
+    if (fs.existsSync(KRONOS_PID_FILE)) {
+      const oldPid = Number(fs.readFileSync(KRONOS_PID_FILE, 'utf-8').trim());
+      if (Number.isFinite(oldPid) && oldPid > 1) {
+        try {
+          process.kill(oldPid, 'SIGTERM');
+        } catch {
+          // already gone
+        }
+      }
+      fs.unlinkSync(KRONOS_PID_FILE);
+    }
+  } catch {
+    // ignore
+  }
+  let sidecarUrl: URL | null = null;
+  try {
+    sidecarUrl = new URL(KRONOS_SIDECAR_URL);
+  } catch {
+    sidecarUrl = null;
+  }
+  const sidecarEnv = {
+    ...process.env,
+    PYTHONUNBUFFERED: '1',
+    KRONOS_HOST: sidecarUrl?.hostname || '127.0.0.1',
+    KRONOS_PORT: sidecarUrl?.port || '8765',
+    KRONOS_MODEL: process.env.KRONOS_MODEL || 'NeoQuasar/Kronos-small',
+    KRONOS_TOKENIZER: process.env.KRONOS_TOKENIZER || 'NeoQuasar/Kronos-Tokenizer-base',
+    KRONOS_CACHE_DIR: process.env.KRONOS_CACHE_DIR || path.join(root, 'data', 'kronos-cache'),
+  };
+  const launch = (pythonBin: string, delayMs: number) => {
+    const timer = setTimeout(() => {
+      const child = spawn(pythonBin, [script], { cwd: root, env: sidecarEnv, stdio: ['ignore', logTarget, logTarget] });
+      if (child.pid) {
+        kronosStatus.sidecarPid = child.pid;
+        try {
+          fs.writeFileSync(KRONOS_PID_FILE, String(child.pid));
+        } catch {
+          // ignore
+        }
+      }
+      child.on('error', (err) => kronosSetError(`sidecar spawn failed: ${err.message}`));
+      child.on('exit', (code) => {
+        kronosStatus.sidecarPid = null;
+        kronosSetError(`sidecar exited (code ${code}); see data/kronos-sidecar.log`);
+      });
+    }, delayMs);
+    if (typeof (timer as any).unref === 'function') (timer as any).unref();
+  };
+  const explicitPy = (process.env.ZIMA_KRONOS_PYTHON || '').trim();
+  const venvPy = path.join(root, '.kronos-venv', 'bin', 'python');
+  if (explicitPy) {
+    launch(explicitPy, 0);
+    return;
+  }
+  if (fs.existsSync(venvPy)) {
+    launch(venvPy, 0);
+    return;
+  }
+  if (process.env.ZIMA_KRONOS_AUTOSETUP === '0') {
+    kronosSetError('kronos venv missing: run "bash kronos_sidecar/setup.sh" on the server');
+    return;
+  }
+  const setup = path.join(root, 'kronos_sidecar', 'setup.sh');
+  if (!fs.existsSync(setup)) return;
+  kronosSetError('kronos venv missing: running kronos_sidecar/setup.sh in background (see data/kronos-sidecar.log)');
+  const setupChild = spawn('bash', [setup], { cwd: root, env: process.env, stdio: ['ignore', logTarget, logTarget] });
+  setupChild.on('error', (err) => kronosSetError(`kronos setup spawn failed: ${err.message}`));
+  setupChild.on('exit', (code) => {
+    if (code === 0 && fs.existsSync(venvPy)) {
+      kronosStatus.lastError = null;
+      launch(venvPy, 0);
+    } else {
+      kronosSetError(`kronos setup failed (exit ${code}); see data/kronos-sidecar.log`);
+    }
+  });
 }
 
 let lastConductorJournalResolveAt = 0;
@@ -16333,6 +16542,8 @@ async function startServer() {
     console.log(`ZimaTrade AI Terminal running at http://0.0.0.0:${PORT}`);
     // Stage 1 Startup Reconciliation Gate (OKX SWAP specs + Exchange vs Terminal state before READY)
     runStartupReconciliation().catch(() => {});
+    // Kronos K-line forecast sidecar (fail-open; background venv/model setup on first boot).
+    startKronosSidecar();
     let okxBackgroundTickCounter = 0;
     setInterval(() => {
       okxBackgroundTickCounter += 1;

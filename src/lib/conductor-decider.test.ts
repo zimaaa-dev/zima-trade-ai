@@ -244,6 +244,26 @@ test('prompt: order flow advisories included when present', () => {
   assert.match(prompt, /Smartmoney OKX/);
 });
 
+test('prompt: kronos forecast advisory shown when present and marked absent otherwise', () => {
+  const base = {
+    candidate: {
+      symbol: 'BTCUSDT', side: 'LONG', botId: 'b1', botName: 'B', engineType: 'TREND',
+      compositeScore: 0.5, confidenceThreshold: 0.3, slDistancePct: 1,
+      features: { obi: 0.1, rsi14: 55, emaTrendBps: 10, vwapDeviationPct: 0.1, spreadBps: 1, atrPct: 0.5, sentimentSignal: 0 },
+    },
+  };
+  const withForecast = buildConductorDecisionPrompt({
+    ...base,
+    market: { openPositionsCount: 0, kronosAdvisory: 'Kronos (NeoQuasar/Kronos-base, 8 баров, 3 путей): ожидаемое движение +0.42%, вверх 67% путей, направление: вверх.' },
+  });
+  assert.match(withForecast, /ПРОГНОЗ KRONOS/);
+  assert.match(withForecast, /\+0\.42%/);
+  assert.match(withForecast, /NeoQuasar\/Kronos-base/);
+  const withoutForecast = buildConductorDecisionPrompt({ ...base, market: { openPositionsCount: 0 } });
+  assert.match(withoutForecast, /прогноза Kronos по кандидату нет/);
+  assert.doesNotMatch(withoutForecast, /ПРОГНОЗ KRONOS/);
+});
+
 test('paper variants: longer TP stays open after base TP, short TP resolves first', () => {
   const e = mkEntry({ variantOutcomes: createPaperVariantOutcomes(), tpDistancePct: 1.5 });
   assert.deepEqual(Object.keys(e.variantOutcomes!).sort(), CONDUCTOR_PAPER_TP_SL_VARIANTS.map(String).sort());
