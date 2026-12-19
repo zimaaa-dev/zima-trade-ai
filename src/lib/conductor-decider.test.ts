@@ -247,7 +247,7 @@ test('prompt: order flow advisories included when present', () => {
 test('prompt: kronos forecast advisory shown when present and marked absent otherwise', () => {
   const base = {
     candidate: {
-      symbol: 'BTCUSDT', side: 'LONG', botId: 'b1', botName: 'B', engineType: 'TREND',
+      symbol: 'BTCUSDT', side: 'LONG' as const, botId: 'b1', botName: 'B', engineType: 'TREND',
       compositeScore: 0.5, confidenceThreshold: 0.3, slDistancePct: 1,
       features: { obi: 0.1, rsi14: 55, emaTrendBps: 10, vwapDeviationPct: 0.1, spreadBps: 1, atrPct: 0.5, sentimentSignal: 0 },
     },

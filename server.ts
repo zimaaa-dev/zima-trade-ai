@@ -9129,12 +9129,17 @@ async function runBotEngineCycle() {
         });
 
         const nowCycleTs = Date.now();
-        const orphanedSet = new Set((systemState.orphanedSymbols || []).map((x) => x.toUpperCase()));
+        const orphanedSet = new Set(
+          (systemState.orphanedSymbols || [])
+            .map((x) => String(x ?? '').trim().toUpperCase())
+            .filter(Boolean)
+        );
         const hasLiveOkxCatalog =
           systemState.activeExchange === 'OKX' &&
           okxInstrumentRegistry.lastRefreshOk &&
           Object.keys(okxSwapInstrumentsCache).length > 30;
         const availableCandidates = rankedPairlist.filter((s) => {
+          if (typeof s !== 'string' || !s) return false;
           if (!isEligibleDynamicCryptoSymbol(s, goldAllowed)) return false;
           if (!unionBaseSymbols.has(s) || mergedPositions.openSymbolsSet.has(s)) return false;
           if (orphanedSet.has(s.toUpperCase())) return false;
@@ -9842,6 +9847,10 @@ async function runBotEngineCycle() {
         const bestMtfContext: MtfContextSnapshot | undefined = (bestCandidate as any).mtfContext;
 
         const targetSymbol = bestCandidate.symbol;
+        if (typeof targetSymbol !== 'string' || !targetSymbol.trim()) {
+          console.warn('[engine] skip candidate without symbol:', JSON.stringify({ bot: actingBot.agentId }));
+          return;
+        }
         const book = bestCandidate.book;
         const bestBid = bestCandidate.bestBid;
         const bestAsk = bestCandidate.bestAsk;
@@ -10551,7 +10560,8 @@ async function runBotEngineCycle() {
     }, 26_000, 'BOT_ENGINE_CYCLE');
   } catch (err: any) {
     timedOutOrFailed = true;
-    console.warn('Bot engine cycle error:', err?.message || err);
+    const stackHead = typeof err?.stack === 'string' ? err.stack.split('\n').slice(1, 4).map((l: string) => l.trim()).join(' | ') : '';
+    console.warn('Bot engine cycle error:', err?.message || err, stackHead);
   } finally {
     releaseBotCycleLock(botCycleWatchdog, cycleRunId, Date.now(), { timedOutOrFailed });
   }
@@ -11114,6 +11124,7 @@ async function fetchOrbitSentimentData(): Promise<unknown> {
   return null;
 }
 async function fetchOrderFlowAdvisories(symbol: string): Promise<string[]> {
+  if (typeof symbol !== 'string' || !symbol.trim()) return [];
   const cached = orderFlowAdvisoryCache.get(symbol);
   if (cached && Date.now() - cached.at < 60_000) return cached.advisories;
   const instId = `${symbol.replace(/USDT$/, '')}-USDT-SWAP`;
@@ -11204,6 +11215,7 @@ async function fetchKronosSidecar(pathname: string, init: RequestInit | undefine
 
 async function fetchKronosForecast(symbol: string): Promise<KronosForecast | null> {
   if (!KRONOS_ENABLED) return null;
+  if (typeof symbol !== 'string' || !symbol.trim()) return null;
   const key = symbol.toUpperCase();
   const ttlMs = envPositiveNumber('ZIMA_KRONOS_TTL_MIN', 10) * 60_000;
   const cached = kronosForecastCache.get(key);

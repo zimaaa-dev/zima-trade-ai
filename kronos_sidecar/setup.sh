@@ -10,17 +10,36 @@ PY="${PYTHON:-python3}"
 
 echo "[kronos-setup] $(date '+%Y-%m-%d %H:%M:%S') venv: $VENV (python: $PY)"
 
-if [ ! -x "$VENV/bin/python" ]; then
-  if ! "$PY" -m venv "$VENV"; then
-    echo "[kronos-setup] FAILED to create venv: install python3-venv (apt-get install -y python3-venv) and retry"
-    exit 1
+# A venv is usable only when its python and pip both work; a partial venv
+# (left behind when ensurepip / python3-venv is missing) is recreated.
+ensure_venv() {
+  if [ -x "$VENV/bin/python" ] && "$VENV/bin/python" -m pip --version >/dev/null 2>&1; then
+    return 0
   fi
-fi
-
-"$VENV/bin/python" -m pip --version >/dev/null 2>&1 || {
-  echo "[kronos-setup] FAILED: pip missing in venv (install python3-venv / ensurepip) and retry"
-  exit 1
+  if [ -d "$VENV" ]; then
+    echo "[kronos-setup] removing incomplete venv: $VENV"
+    rm -rf "$VENV"
+  fi
+  if "$PY" -m venv "$VENV" && "$VENV/bin/python" -m pip --version >/dev/null 2>&1; then
+    return 0
+  fi
+  # Debian/Ubuntu without python3-venv: the venv module works, ensurepip does not.
+  echo "[kronos-setup] ensurepip unavailable; creating venv without pip and bootstrapping pip"
+  rm -rf "$VENV"
+  "$PY" -m venv --without-pip "$VENV" || return 1
+  "$VENV/bin/python" - "$VENV/get-pip.py" <<'PY' || return 1
+import sys, urllib.request
+urllib.request.urlretrieve('https://bootstrap.pypa.io/get-pip.py', sys.argv[1])
+PY
+  "$VENV/bin/python" "$VENV/get-pip.py" --no-warn-script-location || return 1
+  rm -f "$VENV/get-pip.py"
+  "$VENV/bin/python" -m pip --version >/dev/null 2>&1
 }
+
+if ! ensure_venv; then
+  echo "[kronos-setup] FAILED to create venv: install python3-venv (apt-get install -y python3-venv) and retry"
+  exit 1
+fi
 
 # CPU-only torch wheel from the official PyTorch index.
 if ! "$VENV/bin/python" -m pip install --no-input --index-url https://download.pytorch.org/whl/cpu torch; then
