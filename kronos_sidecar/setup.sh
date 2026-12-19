@@ -59,3 +59,11 @@ fi
 import torch, einops, pandas, huggingface_hub, safetensors  # noqa: F401
 print('[kronos-setup] venv ready: torch', torch.__version__, '| pandas', pandas.__version__)
 PY
+if [ $? -ne 0 ]; then
+  echo "[kronos-setup] FAILED: imports check failed after install"
+  exit 1
+fi
+
+# Readiness marker: server.ts launches the sidecar only when this file exists,
+# so a partial venv (no pip/torch) never gets used.
+touch "$VENV/.zima-kronos-ready"

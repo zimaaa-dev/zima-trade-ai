@@ -11329,25 +11329,29 @@ function startKronosSidecar(): void {
   };
   const explicitPy = (process.env.ZIMA_KRONOS_PYTHON || '').trim();
   const venvPy = path.join(root, '.kronos-venv', 'bin', 'python');
+  // setup.sh writes this marker only after torch and the Kronos deps import cleanly,
+  // so a partial venv (created when python3-venv was missing) is never launched.
+  const venvReadyMarker = path.join(root, '.kronos-venv', '.zima-kronos-ready');
+  const venvReady = () => fs.existsSync(venvPy) && fs.existsSync(venvReadyMarker);
   if (explicitPy) {
     launch(explicitPy, 0);
     return;
   }
-  if (fs.existsSync(venvPy)) {
+  if (venvReady()) {
     launch(venvPy, 0);
     return;
   }
   if (process.env.ZIMA_KRONOS_AUTOSETUP === '0') {
-    kronosSetError('kronos venv missing: run "bash kronos_sidecar/setup.sh" on the server');
+    kronosSetError('kronos venv not ready: run "bash kronos_sidecar/setup.sh" on the server');
     return;
   }
   const setup = path.join(root, 'kronos_sidecar', 'setup.sh');
   if (!fs.existsSync(setup)) return;
-  kronosSetError('kronos venv missing: running kronos_sidecar/setup.sh in background (see data/kronos-sidecar.log)');
+  kronosSetError('kronos venv not ready: running kronos_sidecar/setup.sh in background (see data/kronos-sidecar.log)');
   const setupChild = spawn('bash', [setup], { cwd: root, env: process.env, stdio: ['ignore', logTarget, logTarget] });
   setupChild.on('error', (err) => kronosSetError(`kronos setup spawn failed: ${err.message}`));
   setupChild.on('exit', (code) => {
-    if (code === 0 && fs.existsSync(venvPy)) {
+    if (code === 0 && venvReady()) {
       kronosStatus.lastError = null;
       launch(venvPy, 0);
     } else {
