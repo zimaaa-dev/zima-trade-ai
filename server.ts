@@ -9906,7 +9906,8 @@ async function runBotEngineCycle() {
           const otherNews = liveNewsForGate.strongestItems.filter((n) => n.symbol !== targetSymbol);
           const orderFlowAdvisories = await fetchOrderFlowAdvisories(targetSymbol);
           // Kronos K-line forecast (advisory): cached 10 min per symbol, fail-open (null when sidecar is unavailable).
-          const kronosForecast = await fetchKronosForecast(targetSymbol);
+          // Never awaits inference (~12 s on CPU): a miss/stale symbol is refreshed in the background.
+          const kronosForecast = fetchKronosForecast(targetSymbol);
           const verdict = await runConductorEntryVerdict(
             {
               symbol: targetSymbol,
@@ -10594,6 +10595,7 @@ app.get('/api/bots/state', (_req: Request, res: Response) => {
     kronos: {
       ...kronosStatus,
       cachedForecasts: kronosForecastCache.size,
+      queuedForecasts: kronosRefreshQueue.length + (kronosRefreshBusy ? 1 : 0),
       ttlMin: envPositiveNumber('ZIMA_KRONOS_TTL_MIN', 10),
       predLenBars: KRONOS_PRED_LEN,
       samples: KRONOS_SAMPLES,
@@ -11172,6 +11174,11 @@ const KRONOS_PRED_LEN = Math.max(1, Math.min(32, Math.floor(Number(process.env.Z
 const KRONOS_SAMPLES = Math.max(1, Math.min(5, Math.floor(Number(process.env.ZIMA_KRONOS_SAMPLES) || 3)));
 const KRONOS_LOOKBACK_BARS = 300; // 15m bars; Kronos max context is 512
 const kronosForecastCache = new Map<string, { at: number; forecast: KronosForecast | null }>();
+// Forecast inference takes ~12 s on CPU, so the engine cycle never awaits it: a missing or
+// stale symbol is queued here and refreshed in the background, one symbol at a time.
+const kronosRefreshQueue: string[] = [];
+const kronosRefreshQueued = new Set<string>();
+let kronosRefreshBusy = false;
 const kronosStatus = {
   enabled: KRONOS_ENABLED,
   url: KRONOS_SIDECAR_URL,
@@ -11213,22 +11220,18 @@ async function fetchKronosSidecar(pathname: string, init: RequestInit | undefine
   }
 }
 
-async function fetchKronosForecast(symbol: string): Promise<KronosForecast | null> {
-  if (!KRONOS_ENABLED) return null;
-  if (typeof symbol !== 'string' || !symbol.trim()) return null;
-  const key = symbol.toUpperCase();
-  const ttlMs = envPositiveNumber('ZIMA_KRONOS_TTL_MIN', 10) * 60_000;
-  const cached = kronosForecastCache.get(key);
-  // Positive forecasts live for TTL; misses/failures are retried after 60s.
-  if (cached && Date.now() - cached.at < (cached.forecast ? ttlMs : 60_000)) return cached.forecast;
-  const remember = (forecast: KronosForecast | null): KronosForecast | null => {
-    if (kronosForecastCache.size > 128) kronosForecastCache.clear();
-    kronosForecastCache.set(key, { at: Date.now(), forecast });
-    return forecast;
-  };
+function kronosRememberForecast(key: string, forecast: KronosForecast | null): void {
+  if (kronosForecastCache.size > 128) kronosForecastCache.clear();
+  kronosForecastCache.set(key, { at: Date.now(), forecast });
+}
+
+async function refreshKronosForecast(key: string): Promise<void> {
   try {
     const bars = await fetchRealBybitKlines(key, '15', KRONOS_LOOKBACK_BARS);
-    if (bars.length < 64) return remember(null);
+    if (bars.length < 64) {
+      kronosRememberForecast(key, null);
+      return;
+    }
     const payload = {
       symbol: key,
       bars: bars.map((b) => [b.timestamp, b.open, b.high, b.low, b.close, b.volume]),
@@ -11238,7 +11241,7 @@ async function fetchKronosForecast(symbol: string): Promise<KronosForecast | nul
     const raw = await fetchKronosSidecar(
       '/forecast',
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) },
-      25_000
+      60_000
     );
     const forecast = parseKronosForecastResponse(raw, key);
     if (forecast) {
@@ -11248,11 +11251,46 @@ async function fetchKronosForecast(symbol: string): Promise<KronosForecast | nul
       kronosStatus.lastError = null;
       kronosStatus.lastErrorAt = null;
     }
-    return remember(forecast);
+    kronosRememberForecast(key, forecast);
   } catch (err: any) {
     kronosSetError(`forecast ${key}: ${err?.message || err}`);
-    return remember(null);
+    kronosRememberForecast(key, null);
   }
+}
+
+// One inference at a time: the sidecar holds a single model and CPU is the bottleneck.
+function pumpKronosRefreshQueue(): void {
+  if (kronosRefreshBusy) return;
+  const next = kronosRefreshQueue.shift();
+  if (!next) return;
+  kronosRefreshBusy = true;
+  void refreshKronosForecast(next).finally(() => {
+    kronosRefreshQueued.delete(next);
+    kronosRefreshBusy = false;
+    pumpKronosRefreshQueue();
+  });
+}
+
+function queueKronosRefresh(key: string): void {
+  if (kronosRefreshQueued.has(key)) return;
+  if (kronosRefreshQueue.length >= 16) return; // bounded; a symbol re-queues on its next cycle
+  kronosRefreshQueued.add(key);
+  kronosRefreshQueue.push(key);
+  pumpKronosRefreshQueue();
+}
+
+// Non-blocking: returns the cached forecast (possibly slightly stale while a refresh runs)
+// or null on a cold cache; the next cycles get the fresh forecast from the cache.
+function fetchKronosForecast(symbol: string): KronosForecast | null {
+  if (!KRONOS_ENABLED) return null;
+  if (typeof symbol !== 'string' || !symbol.trim()) return null;
+  const key = symbol.toUpperCase();
+  const ttlMs = envPositiveNumber('ZIMA_KRONOS_TTL_MIN', 10) * 60_000;
+  const cached = kronosForecastCache.get(key);
+  // Positive forecasts live for TTL; misses/failures are retried after 60s.
+  const fresh = !!cached && Date.now() - cached.at < (cached.forecast ? ttlMs : 60_000);
+  if (!fresh) queueKronosRefresh(key);
+  return cached?.forecast ?? null;
 }
 
 const KRONOS_PID_FILE = path.join(process.cwd(), 'data', 'kronos-sidecar.pid');
