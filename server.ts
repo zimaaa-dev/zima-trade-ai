@@ -9953,12 +9953,16 @@ async function runBotEngineCycle() {
           // Journal every fresh verdict and paper-track the candidate with the bot's
           // SL/TP distances — this measures whether REJECTs avoid losers (see summary).
           if (verdict && !verdict.fromCache) {
-            // Dedup: one journal entry per symbol+side per window (10 min) keeps stats clean;
-            // override: ZIMA_JOURNAL_DEDUP_MIN.
+            // Dedup: at most one REJECT per symbol+side per window (10 min) keeps stats clean;
+            // override: ZIMA_JOURNAL_DEDUP_MIN. APPROVE is always journaled: it is the decision
+            // that opens a trade, and dropping it after a recent REJECT left real trades with
+            // no record in the journal and skewed the policy lab.
             const journalDedupMs = envPositiveNumber('ZIMA_JOURNAL_DEDUP_MIN', 10) * 60_000;
-            const journalDup = (systemState.conductorJournal || []).some(
-              (e) => e.symbol === targetSymbol && e.side === side && Date.now() - e.ts < journalDedupMs
-            );
+            const journalDup =
+              verdict.decision !== 'APPROVE' &&
+              (systemState.conductorJournal || []).some(
+                (e) => e.symbol === targetSymbol && e.side === side && Date.now() - e.ts < journalDedupMs
+              );
             if (!journalDup) {
             systemState.conductorJournal.unshift({
               id: xaiId,
