@@ -11,6 +11,8 @@ import {
   updateBotBrainOnline,
   runHistoricalKlineEpoch,
   evaluateSymbolCooldownGuard,
+  evaluateBotReentryCooldownGuard,
+  recordBotReentryCooldown,
   computeAdaptiveMarketProfile,
   adaptBotBrainToMarketRegime,
   calculateFreqaiDissimilarityIndex,
@@ -838,3 +840,20 @@ test('Live R:R calibration holds +0.45%..+1.0% winners past noise and synthetic 
   assert.equal(isEligibleDynamicCryptoSymbol('ANDURILUSDT', true), false);
 });
 
+
+test('per-bot re-entry cooldown blocks only the same bot+symbol until it expires', () => {
+  const map: Record<string, number> = {};
+  const now = 1_000_000;
+  recordBotReentryCooldown(map, 'agent-a', 'BTCUSDT', now, 45 * 60_000);
+  const blocked = evaluateBotReentryCooldownGuard(map, 'agent-a', 'BTCUSDT', now + 10 * 60_000);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.remainingSec > 0);
+  // other bot / other symbol unaffected
+  assert.equal(evaluateBotReentryCooldownGuard(map, 'agent-b', 'BTCUSDT', now + 10 * 60_000).allowed, true);
+  assert.equal(evaluateBotReentryCooldownGuard(map, 'agent-a', 'ETHUSDT', now + 10 * 60_000).allowed, true);
+  // expired
+  assert.equal(evaluateBotReentryCooldownGuard(map, 'agent-a', 'BTCUSDT', now + 46 * 60_000).allowed, true);
+  // zero cooldown records nothing
+  recordBotReentryCooldown(map, 'agent-c', 'SOLUSDT', now, 0);
+  assert.equal(evaluateBotReentryCooldownGuard(map, 'agent-c', 'SOLUSDT', now).allowed, true);
+});

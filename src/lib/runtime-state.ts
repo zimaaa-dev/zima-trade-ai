@@ -17,6 +17,7 @@ import {
 } from './bot-learning-math.ts';
 import {
   FULL_STRATEGY_CATALOG,
+  isRetiredStrategyId,
   type AiConductorDecision,
   type StrategySeedSpec,
 } from './ai-strategy-conductor.ts';
@@ -1437,6 +1438,7 @@ export function loadPersistedState(): void {
                 ? 20.0
                 : saved.virtualBalance,
             name: sanitizeBotName(defaultAgent.agentId, saved.name || spec.name),
+            isEnabled: isRetiredStrategyId(defaultAgent.agentId) ? false : Boolean(saved.isEnabled),
             brain: saved.brain
               ? {
                   ...freshDefaultBrain,
@@ -1578,3 +1580,6 @@ export function syncVirtualPortfolioAndOwnershipState(): VirtualPortfolio[] {
 
 // Freqtrade-style Symbol Cooldown & StoplossGuard Map (prevents whipsaw/revenge re-entry after SL)
 export const symbolCooldowns: Record<string, SymbolCooldownEntry> = {};
+
+// Per-bot re-entry cooldown after a position closes: key `${botId}:${symbol}` -> untilTs
+export const botReentryCooldowns: Record<string, number> = {};

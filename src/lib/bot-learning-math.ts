@@ -471,6 +471,38 @@ export interface SymbolCooldownEntry {
   lastClosedAt: number;
 }
 
+export function botReentryCooldownKey(botId: string, symbol: string): string {
+  return `${botId}:${symbol}`;
+}
+
+/** Per-bot re-entry cooldown: after a bot closes a position in a symbol, it waits before entering it again. */
+export function evaluateBotReentryCooldownGuard(
+  cooldownUntilByKey: Record<string, number>,
+  botId: string,
+  symbol: string,
+  nowTs: number = Date.now()
+): { allowed: boolean; reason?: string; remainingSec: number } {
+  const untilTs = cooldownUntilByKey[botReentryCooldownKey(botId, symbol)] || 0;
+  if (!untilTs || nowTs >= untilTs) return { allowed: true, remainingSec: 0 };
+  const remainingSec = Math.max(1, Math.ceil((untilTs - nowTs) / 1000));
+  return {
+    allowed: false,
+    remainingSec,
+    reason: `Cooldown повторного входа ${botId} по ${symbol}: подождать ещё ${Math.ceil(remainingSec / 60)} мин после закрытия.`,
+  };
+}
+
+export function recordBotReentryCooldown(
+  cooldownUntilByKey: Record<string, number>,
+  botId: string,
+  symbol: string,
+  nowTs: number,
+  cooldownMs: number
+): void {
+  if (!botId || !symbol || cooldownMs <= 0) return;
+  cooldownUntilByKey[botReentryCooldownKey(botId, symbol)] = nowTs + cooldownMs;
+}
+
 export function evaluateSymbolCooldownGuard(
   cooldownMap: Record<string, SymbolCooldownEntry>,
   symbol: string,

@@ -7,6 +7,7 @@ import {
   recalculateRolling24hPnl,
   syncVirtualPortfolioAndOwnershipState,
   symbolCooldowns,
+  botReentryCooldowns,
   sanitizeBotName,
   sanitizeCleanText,
   type BotLogEntry,
@@ -20,6 +21,7 @@ import {
   createDefaultBotBrain,
   updateBotBrainOnline,
   type BotBrainState,
+  recordBotReentryCooldown,
 } from './bot-learning-math.ts';
 import { envPositiveNumber } from './runtime-config.ts';
 import {
@@ -330,6 +332,18 @@ export function recordClosedPosition(
   }
 
   savePersistedState();
+  // Same-bot re-entry cooldown: only a full close (not a partial scale-out) starts the pause.
+  if (!isPartial && pos.botId) {
+    const reentryCooldownMin = envPositiveNumber('ZIMA_BOT_REENTRY_COOLDOWN_MIN', 45);
+    recordBotReentryCooldown(
+      botReentryCooldowns,
+      String(pos.botId),
+      String(pos.symbol),
+      Date.now(),
+      Math.max(0, reentryCooldownMin) * 60_000
+    );
+  }
+
   return trade;
 }
 

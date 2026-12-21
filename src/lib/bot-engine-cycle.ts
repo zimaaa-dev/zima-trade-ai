@@ -40,6 +40,7 @@ import {
   evaluateBotSignal,
   evaluateFreqtradeShouldExit,
   evaluateLowProfitPairsProtection,
+  evaluateBotReentryCooldownGuard,
   evaluateSymbolCooldownGuard,
   extractMarketFeatures,
   isEligibleDynamicCryptoSymbol,
@@ -64,6 +65,7 @@ import {
 import {
   calculateRiskFirewallOrderSize,
   checkMarketGuards,
+  computeRiskMultipleTrailParams,
   computeTrailingStopPrice,
   evaluateCrowdLongShortGuard,
   evaluateMacroNewsWindow,
@@ -138,6 +140,7 @@ import {
   resolveBaseMaxOpenSlots,
 } from './runtime-config.ts';
 import {
+  botReentryCooldowns,
   symbolCooldowns,
   syncVirtualPortfolioAndOwnershipState,
 } from './runtime-state.ts';
@@ -441,9 +444,16 @@ export async function runBotEngineCycle() {
         const diff = (pos.currentPrice - pos.entryVwap) * dirSign;
         pos.unrealizedPnl = Number((diff * pos.qty).toFixed(2));
 
-        // 2a. Two-Stage Breakeven & Trailing Stop Protection:
-        // Stage 1 (+1.15% spot): moves SL to fee-safe BE (+0.22%), letting impulse waves breathe past +0.85% noise.
-        // Stage 2 (+1.85% spot): trails 58% of peak wave up toward TP (+2.4%..+3.25%).
+        // 2a. R-multiple Breakeven & Trailing Stop Protection:
+        // BE only from +1R (fee-safe +0.22%, rule below) — the old fixed +1.15% stage fired at ~0.9R on wide-SL bots.
+        // Trail starts at +1.5R and locks 38% of peak excursion (was fixed +1.85% / 58%).
+        const riskTrail = computeRiskMultipleTrailParams({
+          entryPrice: pos.entryVwap,
+          initialSlPrice: (pos as any).initialSlPrice,
+          fallbackSlPrice: pos.slPrice,
+          startR: envPositiveNumber('ZIMA_TRAIL_START_R', 1.5),
+          lockFraction: envPositiveNumber('ZIMA_TRAIL_LOCK_FRACTION', 0.38),
+        });
         const trailUpdate = computeTrailingStopPrice({
           side: pos.side,
           entryPrice: pos.entryVwap,
@@ -451,10 +461,9 @@ export async function runBotEngineCycle() {
           currentSlPrice: pos.slPrice,
           previousPeakPrice: pos.peakPrice,
           priceDecimals,
-          breakEvenActivationPct: 1.15,
-          activationPct: 1.85,
+          activationPct: riskTrail.activationPct,
           feeBufferPct: 0.22,
-          lockFraction: 0.58,
+          lockFraction: riskTrail.lockFraction,
         });
         pos.peakPrice = trailUpdate.newPeakPrice;
         pos.isBreakEven = Boolean(pos.isBreakEven || trailUpdate.isBreakEven);
@@ -476,7 +485,8 @@ export async function runBotEngineCycle() {
         // initial stop distance, SL jumps to fee-safe BE (entry +/- 0.22%) so a
         // normal pullback exits ~flat instead of eating the full stop.
         if (!pos.isBreakEven && pos.entryVwap > 0 && pos.slPrice > 0) {
-          const rDistance = Math.abs(pos.entryVwap - pos.slPrice);
+          const rAnchor = Number((pos as any).initialSlPrice) > 0 ? Number((pos as any).initialSlPrice) : pos.slPrice;
+          const rDistance = Math.abs(pos.entryVwap - rAnchor);
           if (rDistance > 0 && diff >= rDistance) {
             const beTarget =
               pos.side === 'LONG' ? pos.entryVwap * 1.0022 : pos.entryVwap * 0.9978;
@@ -867,6 +877,7 @@ export async function runBotEngineCycle() {
           marginType: 'ISOLATED',
           mode: 'LIVE',
           slPrice: fillSlPrice,
+          initialSlPrice: fillSlPrice,
           tpGrid: [{ price: fillTpPrice, qty: ord.qty }],
           fundingPaid: 0.0,
           openedAt: Date.now(),
@@ -1418,6 +1429,26 @@ export async function runBotEngineCycle() {
           const actingBot = cand.bot;
           const side: 'LONG' | 'SHORT' = cand.evalResult.action;
 
+          // 0. Same-bot re-entry cooldown (ZIMA_BOT_REENTRY_COOLDOWN_MIN, default 45 min after a close)
+          const reentryGuard = evaluateBotReentryCooldownGuard(
+            botReentryCooldowns,
+            actingBot.agentId,
+            cand.symbol,
+            nowCycleTs
+          );
+          if (!reentryGuard.allowed) {
+            addThrottledRiskGuardLog(`reentry:${actingBot.agentId}:${cand.symbol}`, {
+              botId: actingBot.agentId,
+              botName: actingBot.name,
+              symbol: cand.symbol,
+              side,
+              price: cand.bestBid,
+              message: `${actingBot.name}: повторный вход ${side} ${cand.symbol} на паузе — ${reentryGuard.reason}`,
+              rttMs: activeEx === 'OKX' ? systemState.pings.okx : systemState.pings.bybit,
+            });
+            continue;
+          }
+
           // 1. Unified Policy Gate (Rules + Settings + News + Live BTC + AI Policy)
           const policyVerdict = checkCandidatePolicy(cand);
           if (!systemState.policyStats) {
@@ -1431,14 +1462,18 @@ export async function runBotEngineCycle() {
             };
           }
           systemState.policyStats.totalChecks += 1;
-          if (!policyVerdict.allowed && policyVerdict.vetoSource === 'AI_POLICY') {
-            // Demoted from hard veto to advisory: the entry conductor receives the
-            // reason in its prompt and makes the final decision itself.
+          // Knife guard (hardVeto) blocks outright; other AI policy vetoes stay advisory so the
+          // entry conductor receives the reason in its prompt and makes the final decision itself.
+          const policyHardBlock =
+            !policyVerdict.allowed &&
+            (policyVerdict.vetoSource !== 'AI_POLICY' || Boolean(policyVerdict.hardVeto));
+          if (!policyVerdict.allowed && policyVerdict.vetoSource === 'AI_POLICY' && !policyVerdict.hardVeto) {
             (cand as any).policyAdvisory = `${policyVerdict.reason || 'AI policy veto'}`.slice(0, 220);
           }
-          if (!policyVerdict.allowed && policyVerdict.vetoSource !== 'AI_POLICY') {
+          if (policyHardBlock) {
             if (policyVerdict.vetoSource === 'NEWS') systemState.policyStats.blockedByNews += 1;
             else if (policyVerdict.vetoSource === 'SETTINGS') systemState.policyStats.blockedBySettings += 1;
+            else if (policyVerdict.vetoSource === 'AI_POLICY') systemState.policyStats.blockedByAiPolicy += 1;
             else systemState.policyStats.blockedByRules += 1;
             systemState.policyStats.lastBlockedReason = `${side} ${cand.symbol}: ${policyVerdict.reason || 'policy veto'}`.slice(0, 180);
             systemState.policyStats.lastBlockedAt = nowCycleTs;
@@ -2352,6 +2387,7 @@ export async function runBotEngineCycle() {
           exchangeOrderId,
           exchangeAlgoId,
           slPrice: finalGridPlan.catastrophicSlPrice,
+          initialSlPrice: finalGridPlan.catastrophicSlPrice,
           tpGrid,
           safetyOrders: [],
           tpTargetPct: finalGridPlan.tpTargetPct,

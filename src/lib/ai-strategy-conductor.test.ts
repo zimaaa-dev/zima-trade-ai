@@ -4,6 +4,7 @@ import {
   STRATEGY_CATALOG_14,
   NEXT_GEN_ALPHA_STRATEGIES_3,
   FULL_STRATEGY_CATALOG,
+  isRetiredStrategyId,
   detectActiveMarketEvents,
   computeLiveBtcImpulseMetrics,
   evaluateBtcBounceShortVeto,
@@ -455,6 +456,24 @@ test('evaluateUnifiedTradePolicy & evaluateCounterTrendDefenseExit enforce Rules
   });
   assert.equal(blockKnifeLong.allowed, false);
   assert.equal(blockKnifeLong.vetoSource, 'AI_POLICY');
+  assert.equal(blockKnifeLong.hardVeto, true, 'knife guard must be a hard veto the conductor cannot override');
+
+  // 1b. Other AI policy vetoes stay advisory (no hardVeto flag)
+  const defenseOnly = evaluateUnifiedTradePolicy({
+    symbol: 'SUIUSDT',
+    side: 'LONG',
+    strategyId: 'agent-onnx-ppo-v2',
+    strategyName: 'Delta-L2',
+    directionBias: 'BOTH',
+    primaryEvent: 'MARKET_FLUSH_SHORT',
+    aiAllowedDirectionMode: 'DEFENSE_ONLY',
+    btcEmaTrendBps: -4.2,
+    btcVwapDevPct: -0.35,
+    macroBlocked: false,
+    goldAllowed: true,
+  });
+  assert.equal(defenseOnly.allowed, false);
+  assert.notEqual(defenseOnly.hardVeto, true);
 
   // 2. Same flush allows SHORT and defensive XAUUSDT
   const allowFlushShort = evaluateUnifiedTradePolicy({
@@ -831,9 +850,12 @@ test('NEXT_GEN_ALPHA_STRATEGIES_3 extend the keepers to 6; FULL_STRATEGY_CATALOG
 
   for (const s of NEXT_GEN_ALPHA_STRATEGIES_3) {
     assert.equal(s.defaultMode, 'SHADOW');
-    assert.equal(s.defaultEnabled, true);
     assert.ok(s.riskPerTradePct >= 0.65 && s.riskPerTradePct <= 0.85);
   }
+  // Cascade-VPIN stays enabled; OI-CVD and Beta-Pairs were the worst live performers and are retired.
+  assert.equal(NEXT_GEN_ALPHA_STRATEGIES_3.find((s) => s.agentId === 'strat-liq-cascade-hunter')!.defaultEnabled, true);
+  assert.equal(NEXT_GEN_ALPHA_STRATEGIES_3.find((s) => s.agentId === 'strat-oi-cvd-divergence')!.defaultEnabled, false);
+  assert.equal(NEXT_GEN_ALPHA_STRATEGIES_3.find((s) => s.agentId === 'strat-btc-beta-rotation')!.defaultEnabled, false);
 
   const prompt = buildAiConductorPrompt(
     {
@@ -972,7 +994,26 @@ test('experiment clones: 2 per keeper, unique ids, params inside reload validati
       assert.ok(c.riskPerTradePct >= 0.65 && c.riskPerTradePct <= 1.05, `${c.agentId} risk ${c.riskPerTradePct}`);
       assert.ok(c.targetTpPct >= 2.2 && c.targetTpPct <= 3.55, `${c.agentId} tp ${c.targetTpPct}`);
       assert.ok(c.confidenceThreshold >= 0.26);
-      assert.equal(c.defaultEnabled, true);
+      // clones inherit the base strategy's enablement (retired families stay disabled)
+      assert.equal(c.defaultEnabled, base.defaultEnabled);
     }
+  }
+});
+
+test('retired worst bots (Delta-L2, OI-CVD, Beta-Pairs) and their clones are disabled by default', () => {
+  for (const base of ['agent-onnx-ppo-v2', 'strat-oi-cvd-divergence', 'strat-btc-beta-rotation']) {
+    assert.equal(isRetiredStrategyId(base), true);
+    assert.equal(isRetiredStrategyId(`${base}-fast`), true);
+    assert.equal(isRetiredStrategyId(`${base}-wide`), true);
+  }
+  for (const s of FULL_STRATEGY_CATALOG) {
+    if (isRetiredStrategyId(s.agentId)) {
+      assert.equal(s.defaultEnabled, false, `${s.agentId} must be disabled by default`);
+    }
+  }
+  // Profitable families stay enabled: Bounce-Hunter, Aurum-Shield, Cascade-VPIN
+  for (const id of ['strat-btc-bounce-hunter', 'strat-gold-safe-haven', 'strat-liq-cascade-hunter']) {
+    assert.equal(isRetiredStrategyId(id), false);
+    assert.equal(FULL_STRATEGY_CATALOG.find((s) => s.agentId === id)!.defaultEnabled, true);
   }
 });

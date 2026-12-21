@@ -366,6 +366,7 @@ app.post('/api/orders/execute', async (req: Request, res: Response) => {
       exchangeOrderId: liveExchangeOrder?.orderId,
       exchangeAlgoId: liveExchangeOrder?.algoId,
       slPrice: parseFloat(stopLossPrice),
+      initialSlPrice: parseFloat(stopLossPrice),
       tpGrid: collapsedTPs,
       fundingPaid: 0.0,
       openedAt: Date.now(),

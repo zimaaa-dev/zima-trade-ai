@@ -265,6 +265,8 @@ export interface Position {
   };
   isBreakEven?: boolean;
   isTrailing?: boolean;
+  /** Stop price at entry: anchors the 1R distance for BE (+1R) and trailing (+1.5R) rules. */
+  initialSlPrice?: number;
 }
 
 export interface BotLogEntry {

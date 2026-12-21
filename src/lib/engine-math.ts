@@ -667,6 +667,38 @@ export interface TrailingStopUpdate {
   isTrailing: boolean;
 }
 
+/** Trailing-stop tuning from the trade-decision review: start at +1.5R, lock 38% of peak excursion. */
+export const TRAIL_START_R = 1.5;
+export const TRAIL_LOCK_FRACTION = 0.38;
+
+/**
+ * Converts the initial stop distance into R-based trailing parameters.
+ * With a valid initial stop (0.5%..6% of entry) trailing activates at startR * 1R and locks lockFraction
+ * of the peak; without one (legacy positions) it falls back to the fixed 1.85% activation.
+ */
+export function computeRiskMultipleTrailParams(params: {
+  entryPrice: number;
+  initialSlPrice?: number;
+  fallbackSlPrice?: number;
+  startR?: number;
+  lockFraction?: number;
+}): { rPct: number; rBased: boolean; activationPct: number; lockFraction: number } {
+  const entry = Number(params.entryPrice) || 0;
+  const initialSl = Number(params.initialSlPrice);
+  const fallbackSl = Number(params.fallbackSlPrice) || 0;
+  const sl = Number.isFinite(initialSl) && initialSl > 0 ? initialSl : fallbackSl;
+  const rPct = entry > 0 && sl > 0 ? (Math.abs(entry - sl) / entry) * 100 : 0;
+  const startR = Number(params.startR) > 0 ? Number(params.startR) : TRAIL_START_R;
+  const lockFraction = Number(params.lockFraction) > 0 ? Number(params.lockFraction) : TRAIL_LOCK_FRACTION;
+  const rBased = rPct >= 0.5 && rPct <= 6;
+  return {
+    rPct,
+    rBased,
+    activationPct: rBased ? startR * rPct : 1.85,
+    lockFraction,
+  };
+}
+
 export function computeTrailingStopPrice(params: {
   side: 'LONG' | 'SHORT';
   entryPrice: number;

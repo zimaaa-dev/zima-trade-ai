@@ -136,6 +136,20 @@ export const EVENT_LABELS_RU: Record<MarketEventKey, string> = {
 const CORE_CRYPTO = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT', 'BNBUSDT', 'NEARUSDT', 'SUIUSDT', 'DOGEUSDT'];
 const MAJORS_AND_GOLD = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XAUUSDT'];
 
+/**
+ * Retired strategy families: worst live PnL in the trade-decision review (Beta-Pairs, Delta-L2, OI-CVD).
+ * Disabled by default and force-disabled when persisted state is merged on boot; clones inherit the flag.
+ */
+export const RETIRED_STRATEGY_BASE_IDS = [
+  'agent-onnx-ppo-v2',
+  'strat-oi-cvd-divergence',
+  'strat-btc-beta-rotation',
+] as const;
+
+export function isRetiredStrategyId(agentId: string): boolean {
+  return RETIRED_STRATEGY_BASE_IDS.some((base) => agentId === base || agentId === `${base}-fast` || agentId === `${base}-wide`);
+}
+
 export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
   {
     agentId: 'agent-onnx-ppo-v2',
@@ -155,7 +169,7 @@ export const STRATEGY_CATALOG_14: StrategySeedSpec[] = [
     weights: { obiWeight: 0.42, momentumWeight: 0.28, vwapWeight: 0.18, sentimentWeight: 0.12 },
     allowedSymbols: [...CORE_CRYPTO, 'XAUUSDT'],
     dynamicScreenerScan: true,
-    defaultEnabled: true,
+    defaultEnabled: false,
   },
   {
     agentId: 'strat-btc-bounce-hunter',
@@ -239,7 +253,7 @@ export const NEXT_GEN_ALPHA_STRATEGIES_3: StrategySeedSpec[] = [
     weights: { obiWeight: 0.38, momentumWeight: 0.3, vwapWeight: 0.22, sentimentWeight: 0.1 },
     allowedSymbols: [...CORE_CRYPTO],
     dynamicScreenerScan: true,
-    defaultEnabled: true,
+    defaultEnabled: false,
     defaultMode: 'SHADOW',
   },
   {
@@ -260,7 +274,7 @@ export const NEXT_GEN_ALPHA_STRATEGIES_3: StrategySeedSpec[] = [
     weights: { obiWeight: 0.28, momentumWeight: 0.36, vwapWeight: 0.26, sentimentWeight: 0.1 },
     allowedSymbols: ['SOLUSDT', 'SUIUSDT', 'NEARUSDT', 'AVAXUSDT', 'LINKUSDT', 'XRPUSDT'],
     dynamicScreenerScan: true,
-    defaultEnabled: true,
+    defaultEnabled: false,
     defaultMode: 'SHADOW',
   },
 ];
@@ -303,7 +317,7 @@ function buildExperimentClonesFor(base: StrategySeedSpec): StrategySeedSpec[] {
       atrMultiplier: Number(clampNum(base.atrMultiplier * 0.85, 1.0, 2.0).toFixed(2)),
       riskPerTradePct: Number(clampNum(base.riskPerTradePct - 0.1, 0.65, 1.05).toFixed(2)),
       maxConcurrentPositions: 1,
-      defaultEnabled: true,
+      defaultEnabled: base.defaultEnabled,
     }),
     cloneStrategySeed(base, {
       agentId: `${base.agentId}-wide`,
@@ -313,7 +327,7 @@ function buildExperimentClonesFor(base: StrategySeedSpec): StrategySeedSpec[] {
       atrMultiplier: Number(clampNum(base.atrMultiplier * 1.15, 1.0, 2.0).toFixed(2)),
       riskPerTradePct: Number(clampNum(base.riskPerTradePct + 0.1, 0.65, 1.05).toFixed(2)),
       maxConcurrentPositions: 1,
-      defaultEnabled: true,
+      defaultEnabled: base.defaultEnabled,
     }),
   ];
 }
@@ -725,6 +739,8 @@ export interface UnifiedTradePolicyVerdict {
   allowed: boolean;
   vetoSource?: 'SETTINGS' | 'NEWS' | 'AI_POLICY' | 'RULE';
   reason?: string;
+  /** True when this AI policy veto is a hard block the entry conductor cannot override (knife guard). */
+  hardVeto?: boolean;
 }
 
 /**
@@ -829,6 +845,7 @@ export function evaluateUnifiedTradePolicy(input: UnifiedTradePolicyInput): Unif
       return {
         allowed: false,
         vetoSource: 'AI_POLICY',
+        hardVeto: true,
         reason: `Защита от ножей (${primaryEvent}/${effectiveMode}): LONG ${symbol} запрещён при слабом BTC (EMA ${btcEmaTrendBps.toFixed(1)} bps, VWAP ${btcVwapDevPct.toFixed(2)}%).`,
       };
     }

@@ -10,6 +10,7 @@ import {
   dynamicTPCollapse,
   validateSignalFreshness,
   computeTrailingStopPrice,
+  computeRiskMultipleTrailParams,
   getMskSessionRiskProfile,
   evaluateMacroNewsWindow,
   evaluateCrowdLongShortGuard,
@@ -602,4 +603,25 @@ test('Real-Time Equity Drawdown Control: tracks MSK day HWM peak + live uPnL, tr
   assert.equal(peakRetraceKill.shouldTriggerKillSwitch, true);
   assert.equal(peakRetraceKill.drawdownFromPeakPct, -3.07);
   assert.match(peakRetraceKill.reason || '', /Откат от пика дня/);
+});
+
+test('computeRiskMultipleTrailParams: trail starts at +1.5R, locks 38%, falls back to 1.85% without a valid stop', () => {
+  // entry 100, stop 98 -> 1R = 2% -> trail at 3% (1.5R), lock 0.38
+  const r = computeRiskMultipleTrailParams({ entryPrice: 100, initialSlPrice: 98 });
+  assert.equal(r.rBased, true);
+  assert.ok(Math.abs(r.rPct - 2) < 1e-9);
+  assert.ok(Math.abs(r.activationPct - 3) < 1e-9);
+  assert.equal(r.lockFraction, 0.38);
+  // SHORT side uses the same absolute distance
+  const shortSide = computeRiskMultipleTrailParams({ entryPrice: 100, initialSlPrice: 101.4 });
+  assert.ok(Math.abs(shortSide.activationPct - 2.1) < 1e-9);
+  // no initial stop and tiny fallback (already moved to BE ~0.22%) -> fixed 1.85% activation, lock still 0.38
+  const legacy = computeRiskMultipleTrailParams({ entryPrice: 100, fallbackSlPrice: 100.22 });
+  assert.equal(legacy.rBased, false);
+  assert.equal(legacy.activationPct, 1.85);
+  assert.equal(legacy.lockFraction, 0.38);
+  // explicit override (A/B)
+  const ab = computeRiskMultipleTrailParams({ entryPrice: 100, initialSlPrice: 98, startR: 2, lockFraction: 0.5 });
+  assert.ok(Math.abs(ab.activationPct - 4) < 1e-9);
+  assert.equal(ab.lockFraction, 0.5);
 });
