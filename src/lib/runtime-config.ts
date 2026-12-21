@@ -121,3 +121,7 @@ export const envPositiveNumber = (name: string, fallback: number): number => {
   const raw = Number(process.env[name]);
   return Number.isFinite(raw) && raw > 0 ? raw : fallback;
 };
+export const BASE_MAX_OPEN_SLOTS = 10;
+
+export const resolveBaseMaxOpenSlots = (effectiveCapUsdt: number): number =>
+  effectiveCapUsdt <= 30 ? 1 : BASE_MAX_OPEN_SLOTS;
