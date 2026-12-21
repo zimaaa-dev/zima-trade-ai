@@ -2,6 +2,12 @@
 // seed calibration and the Bybit V5 order call.
 // Extracted verbatim from server.ts.
 import crypto from 'crypto';
+import {
+  aggregateBarsToTimeframe,
+  buildMtfContextSnapshot,
+  type MtfContextSnapshot,
+  type MtfTimeframeKey,
+} from './mtf-context.ts';
 import { systemState, savePersistedState } from './runtime-state.ts';
 import { isKeyValid } from './telegram-defaults.ts';
 import { isEligibleDynamicCryptoSymbol } from './bot-learning-math.ts';
@@ -683,4 +689,45 @@ export async function fetchRealBybitKlines(symbol: string, interval: string = '5
     p = close;
   }
   return fallbackBars;
+}
+const mtfContextCache: Record<string, { snapshot: MtfContextSnapshot; fetchedAt: number }> = {};
+
+export async function buildSymbolMtfContext(sym: string, preloadedBars15m?: KlineBar[]): Promise<MtfContextSnapshot> {
+  const key = String(sym || 'BTCUSDT').toUpperCase();
+  const nowTs = Date.now();
+  const cached = mtfContextCache[key];
+  if (cached && nowTs - cached.fetchedAt < 45_000) {
+    return cached.snapshot;
+  }
+
+  const [bars1m, bars5m, bars15m, bars1h, bars4h, bars1d] = await Promise.all([
+    fetchRealBybitKlines(key, '1', 45).catch(() => []),
+    fetchRealBybitKlines(key, '5', 45).catch(() => []),
+    preloadedBars15m && preloadedBars15m.length >= 15
+      ? Promise.resolve(preloadedBars15m)
+      : fetchRealBybitKlines(key, '15', 45).catch(() => []),
+    fetchRealBybitKlines(key, '60', 32).catch(() => []),
+    fetchRealBybitKlines(key, '240', 24).catch(() => []),
+    fetchRealBybitKlines(key, 'D', 18).catch(() => []),
+  ]);
+
+  const effective5m = bars5m.length >= 14 ? bars5m : aggregateBarsToTimeframe(bars1m, 5);
+  const effective15m = bars15m.length >= 12 ? bars15m : aggregateBarsToTimeframe(effective5m, 15);
+  const effective1h = bars1h.length >= 10 ? bars1h : aggregateBarsToTimeframe(effective15m, 60);
+
+  const snapshot = buildMtfContextSnapshot({
+    symbol: key,
+    barsByTf: {
+      '1m': bars1m,
+      '5m': effective5m,
+      '15m': effective15m,
+      '1H': effective1h,
+      '4H': bars4h,
+      '1D': bars1d,
+    } as Partial<Record<MtfTimeframeKey, KlineBar[]>>,
+    nowTs,
+  });
+
+  mtfContextCache[key] = { snapshot, fetchedAt: nowTs };
+  return snapshot;
 }
