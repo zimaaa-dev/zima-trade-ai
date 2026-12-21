@@ -115,3 +115,9 @@ export function enforceDcaDisabledPatch<T extends Record<string, any>>(patch: T)
     rejectedDcaAttempt,
   };
 }
+
+/** Env override for numeric tuning knobs: fallback when unset or not a positive number. */
+export const envPositiveNumber = (name: string, fallback: number): number => {
+  const raw = Number(process.env[name]);
+  return Number.isFinite(raw) && raw > 0 ? raw : fallback;
+};

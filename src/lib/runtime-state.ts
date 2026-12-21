@@ -12,6 +12,7 @@ import {
   normalizeWeights,
   isSyntheticBrainHistoryLabel,
   isEligibleDynamicCryptoSymbol,
+  type SymbolCooldownEntry,
   type XaiDecisionRecord,
 } from './bot-learning-math.ts';
 import {
@@ -1574,3 +1575,6 @@ export function syncVirtualPortfolioAndOwnershipState(): VirtualPortfolio[] {
   systemState.positionOwnership = ownership;
   return synced;
 }
+
+// Freqtrade-style Symbol Cooldown & StoplossGuard Map (prevents whipsaw/revenge re-entry after SL)
+export const symbolCooldowns: Record<string, SymbolCooldownEntry> = {};
