@@ -346,7 +346,28 @@ export async function syncOkxAccountState(options?: { forceReconcile?: boolean }
         const estGross = (exitPrice - removed.entryVwap) * dirSign * Number(removed.qty || 0);
         const estFees = (Number(removed.entryVwap || 0) + exitPrice) * Number(removed.qty || 0) * 0.0005;
         const exitReason: 'TP_HIT' | 'SL_HIT' = estGross - estFees > 0 ? 'TP_HIT' : 'SL_HIT';
-        const tradeRecord = recordClosedPosition(removed, exitPrice, exitReason);
+        const okxReportedPnl = parseFloat(String(histMatch?.pnl ?? ''));
+        const tradeRecord = recordClosedPosition(removed, exitPrice, exitReason, {
+          exitType: 'EXCHANGE_RECONCILE',
+          exchangeFillPrice: Number.isFinite(histClosePx) && histClosePx > 0 ? histClosePx : undefined,
+          okxReportedPnlUsdt: Number.isFinite(okxReportedPnl) ? okxReportedPnl : undefined,
+        });
+        if (
+          typeof tradeRecord.pnlDiscrepancyUsdt === 'number' &&
+          Math.abs(tradeRecord.pnlDiscrepancyUsdt) >= Math.max(0.05, Math.abs(tradeRecord.okxReportedPnlUsdt || 0) * 0.1)
+        ) {
+          addBotLog({
+            botId: 'system',
+            botName: 'Сверка PnL OKX',
+            action: 'RISK_GUARD',
+            symbol: removed.symbol,
+            side: removed.side,
+            price: exitPrice,
+            pnl: tradeRecord.pnlDiscrepancyUsdt,
+            message: `Расхождение PnL по ${removed.symbol}: локально ${tradeRecord.netPnlUsdt} USDT, OKX ${tradeRecord.okxReportedPnlUsdt} USDT (разница ${tradeRecord.pnlDiscrepancyUsdt} USDT).`,
+            rttMs: systemState.pings.okx,
+          });
+        }
         reconciledCount += 1;
 
         addBotLog({
@@ -1205,12 +1226,45 @@ export async function updateOkxLivePositionProtection(params: {
   return { ok: false, algoId: targetAlgoId, retMsg: item?.sMsg || res.retMsg };
 }
 
+/**
+ * Real close fill price from OKX positions-history for an instrument closed around sinceTs.
+ * Returns null when unavailable, so callers can fall back to the engine's last known price.
+ */
+export async function fetchOkxClosedPositionFillPrice(
+  symbol: string,
+  side: 'LONG' | 'SHORT',
+  sinceTs: number
+): Promise<number | null> {
+  try {
+    const instId = toOkxSwapInstId(symbol);
+    const res = await executeOkxPrivateRequest({
+      method: 'GET',
+      requestPath: `/api/v5/account/positions-history?instType=SWAP&instId=${encodeURIComponent(instId)}&limit=5`,
+    });
+    if (!res.ok || !Array.isArray(res.data)) return null;
+    for (const h of res.data as any[]) {
+      if (String(h?.instId || '').toUpperCase() !== instId) continue;
+      const uTime = Number(h?.uTime || 0);
+      if (Number.isFinite(uTime) && uTime > 0 && uTime < sinceTs - 5_000) continue;
+      const dir = String(h?.direction || '').toLowerCase();
+      if (dir === 'long' || dir === 'short') {
+        if ((side === 'LONG' && dir !== 'long') || (side === 'SHORT' && dir !== 'short')) continue;
+      }
+      const px = parseFloat(String(h?.closeAvgPx || '0'));
+      if (Number.isFinite(px) && px > 0) return px;
+    }
+  } catch {
+    // best-effort instrumentation: never break a close because history lookup failed
+  }
+  return null;
+}
+
 export async function closeRealOkxLivePosition(params: {
   symbol: string;
   side: 'LONG' | 'SHORT';
   baseQty: number;
   algoId?: string;
-}): Promise<{ ok: boolean; alreadyClosed?: boolean; orderId?: string; retMsg: string }> {
+}): Promise<{ ok: boolean; alreadyClosed?: boolean; orderId?: string; retMsg: string; fillPrice?: number }> {
   if (!areOkxKeysConfigured()) {
     return { ok: false, retMsg: 'OKX ключи не заданы' };
   }
@@ -1232,7 +1286,8 @@ export async function closeRealOkxLivePosition(params: {
     },
   });
   if (closeAllRes.ok) {
-    return { ok: true, retMsg: 'OK' };
+    const fillPrice = await fetchOkxClosedPositionFillPrice(params.symbol, params.side, Date.now() - 60_000);
+    return fillPrice ? { ok: true, retMsg: 'OK', fillPrice } : { ok: true, retMsg: 'OK' };
   }
 
   const closeErrLower = String(closeAllRes.retMsg || '').toLowerCase();
@@ -1270,5 +1325,8 @@ export async function closeRealOkxLivePosition(params: {
   if (!ordRes.ok || (item && item.sCode !== '0')) {
     return { ok: false, retMsg: item?.sMsg || ordRes.retMsg || closeAllRes.retMsg };
   }
-  return { ok: true, orderId: item?.ordId, retMsg: 'OK' };
+  const fallbackFill = await fetchOkxClosedPositionFillPrice(params.symbol, params.side, Date.now() - 60_000);
+  return fallbackFill
+    ? { ok: true, orderId: item?.ordId, retMsg: 'OK', fillPrice: fallbackFill }
+    : { ok: true, orderId: item?.ordId, retMsg: 'OK' };
 }

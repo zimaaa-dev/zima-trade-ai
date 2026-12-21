@@ -209,6 +209,11 @@ export interface OkxPositionsHistoryRow {
   instId: string;
   uTime?: number | string;
   closeAvgPx?: number | string;
+  /** OKX fields used to reconcile local PnL against the exchange's realized result. */
+  pnl?: number | string;
+  fee?: number | string;
+  fundingFee?: number | string;
+  closeTotalPos?: number | string;
 }
 
 export function reconcileOkxLivePositions<T extends ReconcileablePosition>(params: {

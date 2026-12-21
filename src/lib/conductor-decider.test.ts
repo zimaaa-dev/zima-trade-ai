@@ -345,3 +345,23 @@ test('policy lab: threshold x ratio grid and trend slicing', () => {
   assert.equal(conductorTrendAlignment('LONG', 'LOW_VOL_RANGE'), null);
   assert.equal(conductorTrendAlignment('LONG', undefined), null);
 });
+
+test('decision prompt tells the conductor the confidence scale tied to the active threshold', () => {
+  const prompt = buildConductorDecisionPrompt({
+    candidate: {
+      symbol: 'BTCUSDT',
+      side: 'LONG',
+      botId: 'strat-btc-bounce-hunter',
+      botName: 'Bounce-Hunter',
+      engineType: 'MEAN_REVERSION',
+      compositeScore: 0.4,
+      confidenceThreshold: 0.3,
+      slDistancePct: 1.4,
+      features: { obi: 0.2, rsi14: 33, emaTrendBps: -2, vwapDeviationPct: -0.5, spreadBps: 2, atrPct: 1.1, sentimentSignal: 0.1 },
+      contributions: [],
+    },
+    market: { openPositionsCount: 1, maxConcurrentPositions: 3, strongestNews: [] } as any,
+  });
+  assert.ok(prompt.includes(CONDUCTOR_MIN_CONFIDENCE.toFixed(2)));
+  assert.ok(prompt.includes('REJECT'));
+});

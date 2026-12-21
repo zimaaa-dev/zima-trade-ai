@@ -16,6 +16,7 @@ import {
   calculateClosedTradeMetrics,
   resolveHonestExitReason,
   type ClosedTradeRecord,
+  type ClosedTradeExitType,
 } from './wallet-math.ts';
 import {
   createDefaultBotBrain,
@@ -44,7 +45,12 @@ export function recordClosedPosition(
   pos: any,
   exitPrice: number,
   exitReason: 'TP_HIT' | 'SL_HIT' | 'MANUAL_CLOSE',
-  options?: { isPartialScaleOut?: boolean }
+  options?: {
+    isPartialScaleOut?: boolean;
+    exitType?: ClosedTradeExitType;
+    exchangeFillPrice?: number;
+    okxReportedPnlUsdt?: number;
+  }
 ): ClosedTradeRecord {
   const isPartial = options?.isPartialScaleOut === true;
   const posEx = pos.exchange || systemState.activeExchange || 'OKX';
@@ -82,6 +88,24 @@ export function recordClosedPosition(
     botName: pos.botName || 'Ручной ордер (Оператор)',
     openedAt: pos.openedAt || Date.now() - 600000,
     closedAt: Date.now(),
+    xaiDecisionId: pos.xaiDecisionId ? String(pos.xaiDecisionId) : undefined,
+    exitType:
+      options?.exitType ||
+      (isPartial ? 'TP1_PARTIAL' : exitReason === 'MANUAL_CLOSE' ? 'MANUAL_CLOSE' : undefined),
+    exchangeFillPrice:
+      typeof options?.exchangeFillPrice === 'number' && options.exchangeFillPrice > 0
+        ? options.exchangeFillPrice
+        : undefined,
+    fillSource:
+      typeof options?.exchangeFillPrice === 'number' && options.exchangeFillPrice > 0
+        ? 'OKX_POSITIONS_HISTORY'
+        : 'ENGINE_PRICE',
+    ...(typeof options?.okxReportedPnlUsdt === 'number' && Number.isFinite(options.okxReportedPnlUsdt)
+      ? {
+          okxReportedPnlUsdt: Number(options.okxReportedPnlUsdt.toFixed(2)),
+          pnlDiscrepancyUsdt: Number((metrics.netPnlUsdt - options.okxReportedPnlUsdt).toFixed(2)),
+        }
+      : {}),
   };
 
   systemState.closedTrades.unshift(trade);

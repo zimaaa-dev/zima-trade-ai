@@ -399,6 +399,8 @@ export async function runBotEngineCycle() {
     // 2. Mark-to-Market Evaluation & Institutional Multi-Stage SL/TP/Trailing Triggers on open positions (DCA=OFF)
     for (let i = systemState.activePositions.length - 1; i >= 0; i--) {
       const pos = systemState.activePositions[i];
+      // Real OKX close fill (positions-history closeAvgPx) captured by closeRealOkxLivePosition below.
+      let okxCloseFillPrice: number | undefined;
       const livePrice = priceMap[pos.symbol];
       if (livePrice && livePrice > 0) {
         const inst = resolveInstrumentRules(pos.symbol, livePrice);
@@ -518,6 +520,7 @@ export async function runBotEngineCycle() {
               baseQty: pos.qty,
               algoId: pos.exchangeAlgoId,
             });
+            if (closeRes.ok && closeRes.fillPrice) okxCloseFillPrice = closeRes.fillPrice;
             if (!closeRes.ok) {
               addBotLog({
                 botId: pos.botId || 'agent-risk-firewall',
@@ -535,7 +538,15 @@ export async function runBotEngineCycle() {
           systemState.activePositions.splice(i, 1);
           const isProfitableTrailExit = (pos.isTrailing || pos.isBreakEven) && diff > pos.entryVwap * 0.0020;
           const exitReasonCode = isProfitableTrailExit ? 'TP_HIT' : 'SL_HIT';
-          const tradeRecord = recordClosedPosition(pos, pos.currentPrice, exitReasonCode);
+          const slExitType = isProfitableTrailExit
+            ? pos.isTrailing
+              ? 'TRAILING_STOP'
+              : 'BREAKEVEN_STOP'
+            : 'STOP_LOSS';
+          const tradeRecord = recordClosedPosition(pos, okxCloseFillPrice ?? pos.currentPrice, exitReasonCode, {
+            exitType: slExitType,
+            exchangeFillPrice: okxCloseFillPrice,
+          });
           const slTag =
             tradeRecord.exitReason === 'TP_HIT'
               ? 'Трейлинг-стоп сетки (фиксация волны от пика)'
@@ -567,6 +578,7 @@ export async function runBotEngineCycle() {
                 baseQty: pos.qty,
                 algoId: pos.exchangeAlgoId,
               });
+              if (closeRes.ok && closeRes.fillPrice) okxCloseFillPrice = closeRes.fillPrice;
               if (!closeRes.ok) {
                 addBotLog({
                   botId: pos.botId || 'agent-tp-grid',
@@ -582,7 +594,10 @@ export async function runBotEngineCycle() {
               }
             }
             systemState.activePositions.splice(i, 1);
-            const tradeRecord = recordClosedPosition(pos, pos.currentPrice, 'TP_HIT');
+            const tradeRecord = recordClosedPosition(pos, okxCloseFillPrice ?? pos.currentPrice, 'TP_HIT', {
+              exitType: 'TP_TARGET',
+              exchangeFillPrice: okxCloseFillPrice,
+            });
 
             addBotLog({
               botId: pos.botId || 'agent-tp-grid',
@@ -650,6 +665,7 @@ export async function runBotEngineCycle() {
               baseQty: pos.qty,
               algoId: pos.exchangeAlgoId,
             });
+            if (closeRes.ok && closeRes.fillPrice) okxCloseFillPrice = closeRes.fillPrice;
             if (!closeRes.ok) {
               addBotLog({
                 botId: pos.botId || 'agent-tp-grid',
@@ -665,7 +681,10 @@ export async function runBotEngineCycle() {
             }
           }
           systemState.activePositions.splice(i, 1);
-          const tradeRecord = recordClosedPosition(pos, pos.currentPrice, 'TP_HIT');
+          const tradeRecord = recordClosedPosition(pos, okxCloseFillPrice ?? pos.currentPrice, 'TP_HIT', {
+            exitType: 'ROI_EXIT',
+            exchangeFillPrice: okxCloseFillPrice,
+          });
 
           addBotLog({
             botId: pos.botId || 'agent-tp-grid',
@@ -709,6 +728,7 @@ export async function runBotEngineCycle() {
               baseQty: pos.qty,
               algoId: pos.exchangeAlgoId,
             });
+            if (closeRes.ok && closeRes.fillPrice) okxCloseFillPrice = closeRes.fillPrice;
             if (!closeRes.ok) {
               addBotLog({
                 botId: 'agent-tg-crypto-alpha',
@@ -726,7 +746,10 @@ export async function runBotEngineCycle() {
           systemState.activePositions.splice(i, 1);
           const estNetReversal = diff * pos.qty - (pos.entryVwap + pos.currentPrice) * pos.qty * 0.0005;
           const exitCode = estNetReversal > 0 ? 'TP_HIT' : 'SL_HIT';
-          const tradeRecord = recordClosedPosition(pos, pos.currentPrice, exitCode);
+          const tradeRecord = recordClosedPosition(pos, okxCloseFillPrice ?? pos.currentPrice, exitCode, {
+            exitType: 'SIGNAL_EXIT',
+            exchangeFillPrice: okxCloseFillPrice,
+          });
           addBotLog({
             botId: 'agent-tg-crypto-alpha',
             botName: 'Alpha-Signal · Индекс Каналов',
@@ -758,6 +781,7 @@ export async function runBotEngineCycle() {
               baseQty: pos.qty,
               algoId: pos.exchangeAlgoId,
             });
+            if (closeRes.ok && closeRes.fillPrice) okxCloseFillPrice = closeRes.fillPrice;
             if (!closeRes.ok) {
               addBotLog({
                 botId: pos.botId || 'agent-tp-grid',
@@ -775,7 +799,10 @@ export async function runBotEngineCycle() {
           systemState.activePositions.splice(i, 1);
           const estNetStale = diff * pos.qty - (pos.entryVwap + pos.currentPrice) * pos.qty * 0.0005;
           const exitCode = estNetStale > 0 ? 'TP_HIT' : 'SL_HIT';
-          const tradeRecord = recordClosedPosition(pos, pos.currentPrice, exitCode);
+          const tradeRecord = recordClosedPosition(pos, okxCloseFillPrice ?? pos.currentPrice, exitCode, {
+            exitType: 'ROTATION_EXIT',
+            exchangeFillPrice: okxCloseFillPrice,
+          });
           addBotLog({
             botId: pos.botId || 'agent-tp-grid',
             botName: pos.botName || 'Ротация капитала',
@@ -799,6 +826,7 @@ export async function runBotEngineCycle() {
               baseQty: pos.qty,
               algoId: pos.exchangeAlgoId,
             });
+            if (closeRes.ok && closeRes.fillPrice) okxCloseFillPrice = closeRes.fillPrice;
             if (!closeRes.ok) {
               addBotLog({
                 botId: pos.botId || 'ai-conductor',
@@ -816,7 +844,10 @@ export async function runBotEngineCycle() {
           systemState.activePositions.splice(i, 1);
           const estNetDefense = diff * pos.qty - (pos.entryVwap + pos.currentPrice) * pos.qty * 0.0005;
           const exitCode = estNetDefense > 0 ? 'TP_HIT' : 'SL_HIT';
-          const tradeRecord = recordClosedPosition(pos, pos.currentPrice, exitCode);
+          const tradeRecord = recordClosedPosition(pos, okxCloseFillPrice ?? pos.currentPrice, exitCode, {
+            exitType: 'POLICY_EXIT',
+            exchangeFillPrice: okxCloseFillPrice,
+          });
           addBotLog({
             botId: pos.botId || 'ai-conductor',
             botName: 'Защита Режим+Новости',

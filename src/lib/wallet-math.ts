@@ -1,3 +1,16 @@
+export type ClosedTradeExitType =
+  | 'TP_TARGET'
+  | 'TP1_PARTIAL'
+  | 'TRAILING_STOP'
+  | 'BREAKEVEN_STOP'
+  | 'STOP_LOSS'
+  | 'ROI_EXIT'
+  | 'SIGNAL_EXIT'
+  | 'ROTATION_EXIT'
+  | 'POLICY_EXIT'
+  | 'MANUAL_CLOSE'
+  | 'EXCHANGE_RECONCILE';
+
 export interface ClosedTradeRecord {
   id: string;
   symbol: string;
@@ -18,6 +31,18 @@ export interface ClosedTradeRecord {
   openedAt: number;
   closedAt: number;
   isSynthetic?: boolean;
+  /** Journal id of the entry decision (systemState.xaiDecisions / conductorJournal) that opened this trade. */
+  xaiDecisionId?: string;
+  /** How the position was closed (distinct from exitReason, which is only TP_HIT/SL_HIT/MANUAL_CLOSE). */
+  exitType?: ClosedTradeExitType;
+  /** Real close average fill price reported by OKX positions-history, when the close was confirmed there. */
+  exchangeFillPrice?: number;
+  /** Where exitPrice came from: OKX positions-history fill or the engine's last mark price. */
+  fillSource?: 'OKX_POSITIONS_HISTORY' | 'ENGINE_PRICE';
+  /** OKX positions-history `pnl` for the same close, when the trade was reconciled with the exchange. */
+  okxReportedPnlUsdt?: number;
+  /** Local netPnlUsdt minus OKX-reported pnl; large values flag accounting drift. */
+  pnlDiscrepancyUsdt?: number;
 }
 
 export interface WalletLedgerEntry {

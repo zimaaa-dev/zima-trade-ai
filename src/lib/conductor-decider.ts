@@ -66,7 +66,11 @@ export interface ConductorVerdict {
   fromCache?: boolean; // true when served from the verdict cooldown cache (no LLM call made)
 }
 
-export const CONDUCTOR_MIN_CONFIDENCE = 0.55;
+// Confidence threshold for an APPROVE verdict. Overridable via ZIMA_CONDUCTOR_MIN_CONFIDENCE so the
+// threshold can be recalibrated from .env after accumulating a decision window without a code change.
+const envMinConfidence = Number(process.env.ZIMA_CONDUCTOR_MIN_CONFIDENCE);
+export const CONDUCTOR_MIN_CONFIDENCE =
+  Number.isFinite(envMinConfidence) && envMinConfidence > 0 && envMinConfidence < 1 ? envMinConfidence : 0.55;
 
 export function buildConductorDecisionPrompt(input: {
   candidate: ConductorCandidateInput;
@@ -97,6 +101,7 @@ export function buildConductorDecisionPrompt(input: {
     'Отвечай ТОЛЬКО одним JSON-объектом, без текста вокруг:',
     '{"decision":"APPROVE|REJECT","symbol":"<символ кандидата>","side":"LONG|SHORT","confidence":0.0-1.0,"reasonRu":"кратко по-русски, почему так","riskNoteRu":"главный риск сделки по-русски"}',
     'APPROVE разрешён только для данного символа и стороны. При сомнении — REJECT.',
+    `confidence — уверенность по шкале 0..1: ${CONDUCTOR_MIN_CONFIDENCE.toFixed(2)} и выше — достаточно оснований для входа; ниже — выбирай REJECT.`,
     '',
     `КАНДИДАТ: ${c.symbol} ${c.side} (стратегия ${c.botName} [${c.engineType}], бот ${c.botId})`,
     `compositeScore=${c.compositeScore.toFixed(3)} порогСтратегии=${c.confidenceThreshold.toFixed(3)} slDistancePct=${c.slDistancePct}`,
