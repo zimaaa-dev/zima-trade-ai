@@ -70,6 +70,7 @@ import {
   closeRealOkxLivePosition,
 } from './src/lib/okx-live-execution.ts';
 import { recordClosedPosition, addBotLog } from './src/lib/trade-recording.ts';
+import { resetStatsOnVersionChange } from './src/lib/stats-reset.ts';
 import { registerEmitAppNotification } from './src/lib/runtime-hooks.ts';
 import {
   PROD_NODE_URL,
@@ -622,6 +623,20 @@ app.use('/api', (req, res, next) => {
 });
 
 loadPersistedState();
+
+// Statistics start from zero after every code update: if git HEAD changed
+// since the previous boot, clear all trade/decision statistics (settings and
+// capital stay intact) so each version is evaluated on its own data.
+const bootVersionCheck = resetStatsOnVersionChange();
+if (bootVersionCheck.changed) {
+  emitAppNotification({
+    category: 'SYSTEM_UPDATE',
+    severity: 'INFO',
+    title: '📊 Статистика обнулена после обновления',
+    message: `Коммит ${bootVersionCheck.commit.slice(0, 7)} (был ${bootVersionCheck.previousCommit ? bootVersionCheck.previousCommit.slice(0, 7) : '—'}). Все сделки и журналы решений очищены, статистика считается с нуля.`,
+    isUrgent: false,
+  });
+}
 
 // Real-time Market Data Cache from Bybit v5 Public API
 // Fetch real 24h tickers from active exchange (Bybit V5 or OKX V5 Swap) with automatic multi-exchange failover

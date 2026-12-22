@@ -190,6 +190,7 @@ export interface AppSystemState {
   aiConductorHistory?: AiConductorDecision[];
   rssDefaultsSeeded?: boolean;
   recalibrationCutoffTs?: number;
+  lastBootCommitHash?: string;
   policyStats?: PolicyEvaluationStats;
   botEngineSpeedMs: number;
   botTradeLogs: BotLogEntry[];
@@ -652,6 +653,7 @@ function buildPersistPayload() {
     aiConductorHistory: (systemState.aiConductorHistory || []).slice(0, 24),
     rssDefaultsSeeded: Boolean(systemState.rssDefaultsSeeded),
     recalibrationCutoffTs: systemState.recalibrationCutoffTs || Date.UTC(2026, 10, 24, 13, 30, 0),
+    lastBootCommitHash: systemState.lastBootCommitHash || '',
     policyStats: systemState.policyStats,
     activePositions: systemState.activePositions,
     limitOrdersQueue: systemState.limitOrdersQueue,
@@ -907,6 +909,9 @@ export function loadPersistedState(): void {
       }
       if (typeof parsed.recalibrationCutoffTs === 'number' && parsed.recalibrationCutoffTs > 0) {
         systemState.recalibrationCutoffTs = parsed.recalibrationCutoffTs;
+      }
+      if (typeof parsed.lastBootCommitHash === 'string') {
+        systemState.lastBootCommitHash = parsed.lastBootCommitHash;
       }
       if (parsed.policyStats && typeof parsed.policyStats === 'object') {
         systemState.policyStats = {

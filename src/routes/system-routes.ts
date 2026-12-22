@@ -10,6 +10,7 @@ import { savePersistedState, systemState } from '../lib/runtime-state.ts';
 import { PROD_NODE_URL, emitAppNotification } from '../lib/telegram-bot.ts';
 import { isKeyValid } from '../lib/telegram-defaults.ts';
 import { calculatePortfolioSummary, computeWorkingCapitalUsdt } from '../lib/wallet-math.ts';
+import { resetTradingStatistics } from '../lib/stats-reset.ts';
 
 import type * as ServerModule from '../../server.ts';
 
@@ -267,6 +268,28 @@ app.post('/api/notifications/test-telegram', async (_req: Request, res: Response
     isUrgent: true,
   });
   res.json({ success: true, notification: notif, subscribersCount: systemState.telegramBot.subscribers.length });
+});
+
+// Zeroes all trading/decision statistics while keeping settings, capital,
+// enabled strategies and brains. Auto-runs on every version change on boot.
+app.post('/api/system/reset-stats', (req: Request, res: Response) => {
+  const reason =
+    typeof req.body?.reason === 'string' && req.body.reason.trim()
+      ? req.body.reason.trim().slice(0, 80)
+      : 'manual';
+  resetTradingStatistics(reason);
+  const summary = calculatePortfolioSummary(
+    systemState.capitalUsdt,
+    systemState.activePositions,
+    systemState.closedTrades
+  );
+  res.json({
+    success: true,
+    capitalUsdt: systemState.capitalUsdt,
+    totalRealizedPnlUsdt: systemState.totalRealizedPnlUsdt,
+    closedTradesCount: systemState.closedTrades.length,
+    summary,
+  });
 });
 
 app.post(['/api/system/factory-reset', '/api/system/reset-all', '/api/wallet/factory-reset'], (req: Request, res: Response) => {
