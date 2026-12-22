@@ -13,6 +13,7 @@ import { recordRiskEvent } from './wallet-risk.ts';
 import {
   MarketEventKey,
   computeLiveBtcImpulseMetrics,
+  formatBtcDumpGuardMessage,
   detectActiveMarketEvents,
   evaluateBtcBounceShortVeto,
   evaluateConsecutiveLossGuard,
@@ -180,9 +181,14 @@ function addThrottledRiskGuardLog(
 ) {
   const now = Date.now();
   const lastTs = riskGuardLogCooldownMap.get(cooldownKey) || 0;
-  if (now - lastTs < cooldownMs) return;
+  // Bot clones (e.g. 3xBounce-Hunter) hit the same system-wide guard in one
+  // pass with identical text — keep only one line per cooldown window.
+  const messageKey = `msg:${entry.message}`;
+  const lastSameMessageTs = riskGuardLogCooldownMap.get(messageKey) || 0;
+  if (now - lastTs < cooldownMs || now - lastSameMessageTs < cooldownMs) return;
   riskGuardLogCooldownMap.set(cooldownKey, now);
-  if (riskGuardLogCooldownMap.size > 400) {
+  riskGuardLogCooldownMap.set(messageKey, now);
+  if (riskGuardLogCooldownMap.size > 800) {
     const firstKey = riskGuardLogCooldownMap.keys().next().value;
     if (firstKey) riskGuardLogCooldownMap.delete(firstKey);
   }
@@ -1545,18 +1551,27 @@ export async function runBotEngineCycle() {
             continue;
           }
 
+          const btcDumpPauseUntilTs = systemState.btcDumpLongPauseUntilTs || 0;
+          const btcDumpPauseActive = nowCycleTs < btcDumpPauseUntilTs;
           if (
             cand.symbol !== 'XAUUSDT' &&
             side === 'LONG' &&
-            (btcLiveImpulse.maxDownImpulsePct <= -0.45 || nowCycleTs < (systemState.btcDumpLongPauseUntilTs || 0))
+            (btcLiveImpulse.maxDownImpulsePct <= -0.45 || btcDumpPauseActive)
           ) {
-            addThrottledRiskGuardLog(`btc_dump:${actingBot.agentId}:${cand.symbol}`, {
+            const dumpGuardReason = formatBtcDumpGuardMessage({
+              symbol: cand.symbol,
+              liveDownImpulsePct: btcLiveImpulse.maxDownImpulsePct,
+              pauseUntilTs: btcDumpPauseUntilTs,
+              nowTs: nowCycleTs,
+            });
+            // System-wide guard: one log per symbol regardless of how many bot clones hit it.
+            addThrottledRiskGuardLog(`btc_dump:${cand.symbol}`, {
               botId: actingBot.agentId,
               botName: actingBot.name,
               symbol: cand.symbol,
               side,
               price: cand.bestBid,
-              message: `BTC Live Dump Guard: запрет LONG ${cand.symbol} на живом проливе BTC (${btcLiveImpulse.maxDownImpulsePct.toFixed(2)}% / пауза 25м).`,
+              message: dumpGuardReason,
               rttMs: activeEx === 'OKX' ? systemState.pings.okx : systemState.pings.bybit,
             });
             continue;

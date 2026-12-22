@@ -7,6 +7,7 @@ import {
   isRetiredStrategyId,
   detectActiveMarketEvents,
   computeLiveBtcImpulseMetrics,
+  formatBtcDumpGuardMessage,
   evaluateBtcBounceShortVeto,
   evaluateConsecutiveLossGuard,
   evaluateSameDirectionCorrelationCap,
@@ -1016,4 +1017,34 @@ test('retired worst bots (Delta-L2, OI-CVD, Beta-Pairs) and their clones are dis
     assert.equal(isRetiredStrategyId(id), false);
     assert.equal(FULL_STRATEGY_CATALOG.find((s) => s.agentId === id)!.defaultEnabled, true);
   }
+});
+
+test('formatBtcDumpGuardMessage reports live dump only when the impulse is actually down', () => {
+  const now = 1_000_000;
+  const live = formatBtcDumpGuardMessage({
+    symbol: 'BTCUSDT',
+    liveDownImpulsePct: -0.61,
+    pauseUntilTs: now + 25 * 60_000,
+    nowTs: now,
+  });
+  assert.match(live, /на живом проливе BTC \(-0\.61% \/ пауза 25м\)/);
+
+  // Pause set by an earlier dump still active, but the live impulse has faded to 0%
+  const faded = formatBtcDumpGuardMessage({
+    symbol: 'BTCUSDT',
+    liveDownImpulsePct: 0,
+    pauseUntilTs: now + 4 * 60_000 + 1_000,
+    nowTs: now,
+  });
+  assert.match(faded, /пауза после пролива BTC, осталось 5 мин/);
+  assert.doesNotMatch(faded, /0\.00%/);
+
+  // Less than a minute left still reports at least 1 minute
+  const lastMinute = formatBtcDumpGuardMessage({
+    symbol: 'BTCUSDT',
+    liveDownImpulsePct: 0,
+    pauseUntilTs: now + 5_000,
+    nowTs: now,
+  });
+  assert.match(lastMinute, /осталось 1 мин/);
 });

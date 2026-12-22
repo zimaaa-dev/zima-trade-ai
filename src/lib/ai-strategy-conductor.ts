@@ -431,6 +431,23 @@ export function computeLiveBtcImpulseMetrics(params: {
   };
 }
 
+// Message for the BTC Live Dump Guard (LONG entries paused while BTC dumps).
+// A pause set by an earlier dump outlives the live impulse, so do not report
+// the current 0.00% impulse as the reason once the move has faded.
+export function formatBtcDumpGuardMessage(params: {
+  symbol: string;
+  liveDownImpulsePct: number;
+  pauseUntilTs: number;
+  nowTs: number;
+}): string {
+  const { symbol, liveDownImpulsePct, pauseUntilTs, nowTs } = params;
+  if (liveDownImpulsePct <= -0.45) {
+    return `BTC Live Dump Guard: запрет LONG ${symbol} на живом проливе BTC (${liveDownImpulsePct.toFixed(2)}% / пауза 25м).`;
+  }
+  const remainingMin = Math.max(1, Math.ceil((pauseUntilTs - nowTs) / 60_000));
+  return `BTC Live Dump Guard: запрет LONG ${symbol} — пауза после пролива BTC, осталось ${remainingMin} мин.`;
+}
+
 /**
  * Prevents crypto SHORT entries when Bitcoin itself is bouncing above VWAP & short EMA
  * OR spiking violently on the live unclosed candle (eliminating 15m lag short-squeeze losses).
