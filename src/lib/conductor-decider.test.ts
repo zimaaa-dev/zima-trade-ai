@@ -11,6 +11,9 @@ import {
   confidenceAllowsRealEntry,
   realEntryMinConfidence,
   CONDUCTOR_REAL_ENTRY_MIN_CONFIDENCE,
+  resolveEntryLeverage,
+  highConfidenceLeverageMin,
+  CONDUCTOR_HIGH_CONF_LEVERAGE_MIN,
   updatePaperEntry,
   createPaperVariantOutcomes,
   paperEntryStillTracking,
@@ -155,6 +158,26 @@ test('sizing: confidence tiers', () => {
   assert.equal(confidenceRiskMultiplier(0.64), 0.5);
   assert.equal(confidenceRiskMultiplier(0), 0.5);
   assert.equal(confidenceRiskMultiplier(NaN), 0.5);
+});
+
+test('high-confidence leverage: 10x only at very high confidence, capped by instrument', () => {
+  assert.equal(CONDUCTOR_HIGH_CONF_LEVERAGE_MIN, 0.75);
+  assert.equal(resolveEntryLeverage({ confidence: 0.74, baseLeverage: 4, instrumentMaxLeverage: 20 }), 4);
+  assert.equal(resolveEntryLeverage({ confidence: 0.75, baseLeverage: 4, instrumentMaxLeverage: 20 }), 10);
+  assert.equal(resolveEntryLeverage({ confidence: 0.79, baseLeverage: 4, instrumentMaxLeverage: 20 }), 10);
+  assert.equal(resolveEntryLeverage({ confidence: 0.96, baseLeverage: 5, instrumentMaxLeverage: 8 }), 8);
+  assert.equal(resolveEntryLeverage({ confidence: 0.9, baseLeverage: 4, instrumentMaxLeverage: 3 }), 4);
+  assert.equal(resolveEntryLeverage({ confidence: 0.9, baseLeverage: 4, instrumentMaxLeverage: 20 }), 10);
+  assert.equal(resolveEntryLeverage({ confidence: null, baseLeverage: 4, instrumentMaxLeverage: 20 }), 4);
+  assert.equal(resolveEntryLeverage({ confidence: NaN, baseLeverage: 4, instrumentMaxLeverage: 20 }), 4);
+  const prev = process.env.ZIMA_HIGH_CONF_LEVERAGE_MIN;
+  process.env.ZIMA_HIGH_CONF_LEVERAGE_MIN = '0.9';
+  assert.equal(highConfidenceLeverageMin(), 0.9);
+  assert.equal(resolveEntryLeverage({ confidence: 0.8, baseLeverage: 4, instrumentMaxLeverage: 20 }), 4);
+  process.env.ZIMA_HIGH_CONF_LEVERAGE_MIN = 'garbage';
+  assert.equal(highConfidenceLeverageMin(), 0.75);
+  if (prev === undefined) delete process.env.ZIMA_HIGH_CONF_LEVERAGE_MIN;
+  else process.env.ZIMA_HIGH_CONF_LEVERAGE_MIN = prev;
 });
 
 test('real-entry gate: default 0.5, explicit threshold and env override', () => {

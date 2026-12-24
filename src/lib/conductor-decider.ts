@@ -288,6 +288,32 @@ export function confidenceRiskMultiplier(confidence: number): number {
   return 0.5;
 }
 
+// Very-high conductor confidence unlocks 10x leverage. Measured GigaChat APPROVE
+// confidences top out near 0.79, so 0.75 is the top tier in practice; override
+// with ZIMA_HIGH_CONF_LEVERAGE_MIN. Sizing stays risk-based — leverage only
+// lowers the margin a position locks, never its stop risk.
+export const CONDUCTOR_HIGH_CONF_LEVERAGE_MIN = 0.75;
+export const CONDUCTOR_HIGH_CONF_LEVERAGE = 10;
+
+export function highConfidenceLeverageMin(): number {
+  const raw = Number(process.env.ZIMA_HIGH_CONF_LEVERAGE_MIN);
+  return Number.isFinite(raw) && raw > 0 && raw <= 1 ? raw : CONDUCTOR_HIGH_CONF_LEVERAGE_MIN;
+}
+
+export function resolveEntryLeverage(params: {
+  confidence: number | null;
+  baseLeverage: number;
+  instrumentMaxLeverage?: number;
+  highConfidenceMin?: number;
+}): number {
+  const base = Math.max(1, Math.min(20, Math.round(Number(params.baseLeverage) || 4)));
+  const threshold = params.highConfidenceMin ?? highConfidenceLeverageMin();
+  const conf = params.confidence;
+  if (conf == null || !Number.isFinite(conf) || conf < threshold) return base;
+  const instCap = Math.max(1, Math.floor(Number(params.instrumentMaxLeverage) || CONDUCTOR_HIGH_CONF_LEVERAGE));
+  return Math.max(base, Math.min(CONDUCTOR_HIGH_CONF_LEVERAGE, instCap));
+}
+
 // Verdict journal with paper tracking: every fresh verdict is recorded and its
 // candidate is tracked virtually with the bot's SL/TP distances, so we can measure
 // whether REJECTs actually avoid losers and APPROVEs pick winners.

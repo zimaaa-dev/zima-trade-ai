@@ -53,6 +53,7 @@ import {
   confidenceRiskMultiplier,
   createPaperVariantOutcomes,
   realEntryMinConfidence,
+  resolveEntryLeverage,
   verdictAllowsTrade,
 } from './conductor-decider.ts';
 import {
@@ -1902,8 +1903,9 @@ export async function runBotEngineCycle() {
 
         const side: 'LONG' | 'SHORT' = evalResult.action;
 
-        // Variant 3 Trend-Grid Safe Leverage: strictly bounded to 3x - 5x (default 4x)
-        const botLeverage = Math.max(3, Math.min(5, Number(actingBot.leverage) || 4));
+        // Variant 3 Trend-Grid Safe Leverage: base bounded to 3x - 5x (default 4x);
+        // very high conductor confidence can lift it to 10x (resolveEntryLeverage below).
+        const baseBotLeverage = Math.max(3, Math.min(5, Number(actingBot.leverage) || 4));
         const baseBotRiskPct = Math.max(0.5, Math.min(1.05, Number(actingBot.riskPerTradePct) || 0.95));
         let botRiskPct = Number(
           Math.max(0.45, baseBotRiskPct * effectiveBotSession.riskMultiplier * cycleDdCtrl.riskMultiplier).toFixed(2)
@@ -1911,6 +1913,7 @@ export async function runBotEngineCycle() {
 
         // AI conductor is the SOLE entry decision-maker. Deterministic gates above/below
         // only block for safety; they never open trades. No valid verdict -> no trade.
+        let approvedConfidence: number | null = null;
         {
           const liveNewsForGate = computeLiveNewsContext(Date.now());
           const sameSymbolNews = liveNewsForGate.strongestItems.filter((n) => n.symbol === targetSymbol);
@@ -2081,6 +2084,7 @@ export async function runBotEngineCycle() {
             savePersistedState();
             return;
           }
+          approvedConfidence = verdict!.confidence;
         }
 
         // Paper-scan mode: verdict is already journaled above; when all slots are
@@ -2127,6 +2131,13 @@ export async function runBotEngineCycle() {
           }
         }
         const inst = resolveInstrumentRules(targetSymbol, topBookPrice);
+        // Very-high conductor confidence opens at 10x (capped by the instrument's max);
+        // order size still comes from stop risk, so only the locked margin drops.
+        const botLeverage = resolveEntryLeverage({
+          confidence: approvedConfidence,
+          baseLeverage: baseBotLeverage,
+          instrumentMaxLeverage: inst.maxLeverage,
+        });
         const priceDecimals = inst.tickSize < 0.01 ? 4 : inst.tickSize < 0.1 ? 2 : 1;
         const qtyDecimals = Math.max(0, -Math.floor(Math.log10(inst.qtyStep) + 1e-9));
 

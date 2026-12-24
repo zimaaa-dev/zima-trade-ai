@@ -25,7 +25,9 @@ export const DEFAULT_TRIAL_RISK_LIMITS = {
   maxRiskPerTradePct: 1.5,
   maxTotalOpenStopRiskPct: 4.5,
   maxDailyDrawdownPct: 3.0,
-  maxLeverage: 5,
+  // 10x is reachable only for high-confidence entries (resolveEntryLeverage); the gate
+  // must price their margin at the real leverage instead of clamping it to 5x.
+  maxLeverage: 10,
 } as const;
 
 export function buildRuntimeSafetyConfig(params: {
