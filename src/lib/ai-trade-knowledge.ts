@@ -67,12 +67,15 @@ interface AiTradeKnowledgeFile {
   updatedAt: number;
   insights?: KnowledgeInsight[];
   insightsComputedAt?: number;
+  insightsVersion?: number;
   cases: AiTradeKnowledgeCase[];
 }
 
 export const AI_TRADE_KNOWLEDGE_MAX_CASES = 300;
 /** Minimum closed trades before a grouping is stated as a conclusion. */
 export const KNOWLEDGE_INSIGHT_MIN_SAMPLE = 3;
+/** Bump when the conclusion rules change: stored insights are then re-derived. */
+export const KNOWLEDGE_INSIGHTS_VERSION = 2;
 
 export function aiTradeKnowledgeFilePath(): string {
   const envPath = (process.env.ZIMA_AI_KNOWLEDGE_FILE || '').trim();
@@ -92,7 +95,10 @@ export function loadAiTradeKnowledgeStore(filePath?: string): AiTradeKnowledgeSt
     // Conclusions are refreshable: re-derive them when they are missing or stale.
     const computedAt = typeof parsed?.insightsComputedAt === 'number' ? parsed.insightsComputedAt : 0;
     const fresh =
-      stored.length > 0 && computedAt > 0 && Number(parsed?.updatedAt) >= computedAt
+      stored.length > 0 &&
+      computedAt > 0 &&
+      parsed?.insightsVersion === KNOWLEDGE_INSIGHTS_VERSION &&
+      Number(parsed?.updatedAt) >= computedAt
         ? stored
         : deriveKnowledgeInsights(cases);
     return { cases, insights: fresh, insightsComputedAt: computedAt };
@@ -113,6 +119,7 @@ function writeAiTradeKnowledgeStore(store: AiTradeKnowledgeStore, filePath?: str
     updatedAt: Date.now(),
     insights: store.insights,
     insightsComputedAt: store.insightsComputedAt,
+    insightsVersion: KNOWLEDGE_INSIGHTS_VERSION,
     cases: store.cases,
   };
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -263,13 +270,26 @@ function groupInsights(
   const wins = list.filter((c) => c.outcome === 'WIN').length;
   const net = Number(list.reduce((acc, c) => acc + (Number(c.netPnlUsdt) || 0), 0).toFixed(2));
   const winRatePct = Math.round((wins / list.length) * 100);
+  // Verdict needs the winrate AND the money outcome to agree: 33% wins can still be
+  // profitable with wide TP, and 60% wins can still lose money. Disagreement = NEUTRAL
+  // with an explicit warning instead of a false label.
+  const lowWinRate = winRatePct <= 40;
+  const highWinRate = winRatePct >= 60;
   const verdict: KnowledgeInsight['verdict'] =
-    winRatePct >= 60 ? 'WORKS' : winRatePct <= 40 ? 'FAILS' : 'NEUTRAL';
+    highWinRate && net > 0
+      ? 'WORKS'
+      : lowWinRate && net < 0
+      ? 'FAILS'
+      : 'NEUTRAL';
   const tail =
     verdict === 'WORKS'
       ? 'паттерн работает — можно входить увереннее'
       : verdict === 'FAILS'
       ? 'паттерн убыточен — избегай таких входов или требуй подтверждения'
+      : lowWinRate && net >= 0
+      ? 'винрейт низкий, но итог в плюсе за счёт крупных прибыльных сделок — входы рискованные, нужна сильная уверенность'
+      : highWinRate && net <= 0
+      ? 'винрейт высокий, но итог в минусе — прибыльные сделки мелкие, убыточные крупные, следи за TP/SL'
       : 'статистика нейтральная — решай по другим факторам';
   return {
     key,

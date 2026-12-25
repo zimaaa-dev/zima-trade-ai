@@ -252,3 +252,36 @@ test('record persists derived insights in the store alongside cases', () => {
   assert.equal(raw.insights.length, store.insights.length);
 });
 
+
+test('verdict requires winrate and PnL to agree; disagreement is NEUTRAL with a warning', () => {
+  // 1 big win + 2 losses: 33% winrate, positive net -> risky, not "fails"
+  const lowWrPositive: AiTradeKnowledgeCase[] = [
+    baseCase({ id: 'w', symbol: 'SOLUSDT', side: 'LONG', outcome: 'WIN', exitReason: 'TP_HIT', netPnlUsdt: 30 }),
+    baseCase({ id: 'l1', symbol: 'SOLUSDT', side: 'LONG', netPnlUsdt: -5 }),
+    baseCase({ id: 'l2', symbol: 'SOLUSDT', side: 'LONG', netPnlUsdt: -5 }),
+  ];
+  const a = deriveKnowledgeInsights(lowWrPositive).find((i) => i.key === 'SYMBOL_SIDE:SOLUSDT:LONG')!;
+  assert.equal(a.verdict, 'NEUTRAL');
+  assert.match(a.statement, /винрейт низкий, но итог в плюсе/);
+
+  // 2 small wins + 1 big loss: 67% winrate, negative net -> not "works"
+  const highWrNegative: AiTradeKnowledgeCase[] = [
+    baseCase({ id: 'w1', symbol: 'XRPUSDT', side: 'LONG', outcome: 'WIN', exitReason: 'TP_HIT', netPnlUsdt: 2 }),
+    baseCase({ id: 'w2', symbol: 'XRPUSDT', side: 'LONG', outcome: 'WIN', exitReason: 'TP_HIT', netPnlUsdt: 2 }),
+    baseCase({ id: 'l1', symbol: 'XRPUSDT', side: 'LONG', netPnlUsdt: -20 }),
+  ];
+  const b = deriveKnowledgeInsights(highWrNegative).find((i) => i.key === 'SYMBOL_SIDE:XRPUSDT:LONG')!;
+  assert.equal(b.verdict, 'NEUTRAL');
+  assert.match(b.statement, /винрейт высокий, но итог в минусе/);
+
+  // Stored insights from an older rules version are re-derived on load.
+  const file = tmpFile('knowledge-old-version.json');
+  for (const c of lowWrPositive) recordAiTradeKnowledgeCase(c, { filePath: file });
+  const raw = JSON.parse(fs.readFileSync(file, 'utf-8'));
+  raw.insightsVersion = 1;
+  raw.insights = raw.insights.map((i: any) => ({ ...i, verdict: 'FAILS', statement: 'stale' }));
+  fs.writeFileSync(file, JSON.stringify(raw));
+  const reloaded = loadAiTradeKnowledgeStore(file);
+  assert.equal(reloaded.insights.find((i) => i.key === 'SYMBOL_SIDE:SOLUSDT:LONG')!.verdict, 'NEUTRAL');
+});
+
