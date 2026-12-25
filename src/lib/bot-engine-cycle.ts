@@ -11,6 +11,7 @@ import { buildSymbolMtfContext, measureRealExchangePings } from './market-data.t
 import { recordRiskEvent } from './wallet-risk.ts';
 import {
   loadAiTradeKnowledgeCases,
+  loadAiTradeKnowledgeStore,
   saveAiTradeKnowledgeCases,
   backfillKnowledgeCasesFromHistory,
   buildKnowledgePromptBlock,
@@ -1992,14 +1993,34 @@ export async function runBotEngineCycle() {
               kronosAdvisory: formatKronosAdvisory(kronosForecast),
               marketNewsScore: liveNewsForGate.marketNewsScore,
               strongestNews: [...sameSymbolNews, ...otherNews].slice(0, 8),
-              knowledgeBlock: buildKnowledgePromptBlock(loadAiTradeKnowledgeCases(), {
-                symbol: targetSymbol,
-                side,
-                marketRegime: systemState.currentAiConductorDecision?.primaryEvent ?? null,
-                symbolNewsScore:
-                  liveNewsForGate.bySymbol?.[targetSymbol]?.score ?? sameSymbolNews[0]?.sentimentScore ?? null,
-                marketNewsScore: liveNewsForGate.marketNewsScore,
-              }) || null,
+              knowledgeBlock: (() => {
+                const kb = loadAiTradeKnowledgeStore();
+                return (
+                  buildKnowledgePromptBlock(
+                    kb.cases,
+                    {
+                      symbol: targetSymbol,
+                      side,
+                      marketRegime: systemState.currentAiConductorDecision?.primaryEvent ?? null,
+                      symbolNewsScore:
+                        liveNewsForGate.bySymbol?.[targetSymbol]?.score ?? sameSymbolNews[0]?.sentimentScore ?? null,
+                      marketNewsScore: liveNewsForGate.marketNewsScore,
+                      compositeScore: evalResult.compositeScore,
+                      slDistancePct: evalResult.slDistancePct,
+                      tpDistancePct: evalResult.slDistancePct * (Number(actingBot.tpSlRatio) || 1.9),
+                      features: {
+                        obi: features.obi,
+                        rsi14: features.rsi14,
+                        emaTrendBps: features.emaTrendBps,
+                        vwapDevPct: features.vwapDeviationPct,
+                        atrPct: features.atrPct,
+                        spreadBps: features.spreadBps,
+                      },
+                    },
+                    kb.insights
+                  ) || null
+                );
+              })(),
               openPositionsCount: systemState.activePositions.length,
               maxConcurrentPositions: actingBot.maxConcurrentPositions ?? null,
             }

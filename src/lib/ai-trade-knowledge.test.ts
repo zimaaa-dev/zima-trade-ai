@@ -9,7 +9,12 @@ import {
   backfillKnowledgeCasesFromHistory,
   recordAiTradeKnowledgeCase,
   loadAiTradeKnowledgeCases,
-  knowledgeRelevance,
+  loadAiTradeKnowledgeStore,
+  deriveKnowledgeInsights,
+  selectRelevantInsights,
+  encodeKnowledgeVector,
+  cosineSimilarity,
+  knowledgeSimilarity,
   type AiTradeKnowledgeCase,
 } from './ai-trade-knowledge';
 
@@ -125,7 +130,7 @@ test('prompt block summarises stats and ranks similar losing cases first', () =>
   // Same symbol+side ranks above an unrelated symbol.
   const q = { symbol: 'BTCUSDT', side: 'LONG' as const, marketRegime: 'RANGE_CHOP' };
   assert.ok(
-    knowledgeRelevance(cases[0], q) > knowledgeRelevance(cases[2], q),
+    knowledgeSimilarity(cases[0], q) > knowledgeSimilarity(cases[2], q),
     'same symbol/side/regime must outrank unrelated case'
   );
 });
@@ -152,3 +157,98 @@ test('backfill joins closed trades to journal APPROVEs within one hour', () => {
   const again = backfillKnowledgeCasesFromHistory({ closedTrades, conductorJournal: journal, existingCases: merged });
   assert.equal(again.length, 2);
 });
+
+test('feature vector: identical setups are cosine ~1, opposite side is negative, missing dims are skipped', () => {
+  const view = {
+    side: 'LONG' as const,
+    marketRegime: 'RANGE_CHOP',
+    symbolNewsScore: -0.87,
+    marketNewsScore: -0.2,
+    confidence: 0.7,
+    compositeScore: 0.4,
+    slDistancePct: 0.8,
+    tpDistancePct: 1.5,
+    features: { obi: 0.3, rsi14: 61, emaTrendBps: 12, vwapDevPct: 0.4, atrPct: 1.1, spreadBps: 2 },
+  };
+  const v = encodeKnowledgeVector(view);
+  assert.ok(Math.abs(cosineSimilarity(v, v) - 1) < 1e-9);
+  const shortView = encodeKnowledgeVector({ ...view, side: 'SHORT' });
+  assert.ok(cosineSimilarity(v, shortView) < cosineSimilarity(v, v), 'opposite direction must reduce cosine');
+
+  // Sparse candidate (only side + news) still compares without throwing.
+  const sparse = encodeKnowledgeVector({ side: 'LONG', symbolNewsScore: -0.8, confidence: 0.7, features: { rsi14: 61 } });
+  const sim = cosineSimilarity(v, sparse);
+  assert.ok(Number.isFinite(sim) && sim > 0, `expected positive similarity, got ${sim}`);
+});
+
+test('insights are re-derived from data, respect min sample and evolve when trades change', () => {
+  const losses: AiTradeKnowledgeCase[] = [1, 2, 3].map((i) =>
+    baseCase({ id: `l${i}`, symbol: 'BTCUSDT', side: 'LONG', closedAt: i * 1000, symbolNewsScore: -0.8, netPnlUsdt: -5 })
+  );
+  const onlyTwo = deriveKnowledgeInsights(losses.slice(0, 2));
+  assert.equal(onlyTwo.length, 0, '2 trades are not enough for a conclusion');
+
+  const insFail = deriveKnowledgeInsights(losses);
+  const symSide = insFail.find((i) => i.key === 'SYMBOL_SIDE:BTCUSDT:LONG')!;
+  assert.equal(symSide.verdict, 'FAILS');
+  assert.equal(symSide.winRatePct, 0);
+  assert.match(symSide.statement, /3 сделок, прибыльных 0%, итог -15\.00 USDT — паттерн убыточен/);
+  const newsBias = insFail.find((i) => i.key === 'NEWS_BIAS:LONG:NEG')!;
+  assert.equal(newsBias.trades, 3);
+
+  // Conclusions change once fresh evidence arrives: 3 wins flip the verdict.
+  const wins: AiTradeKnowledgeCase[] = [4, 5, 6].map((i) =>
+    baseCase({ id: `w${i}`, symbol: 'BTCUSDT', side: 'LONG', closedAt: i * 1000, outcome: 'WIN', exitReason: 'TP_HIT', symbolNewsScore: -0.8, netPnlUsdt: 12 })
+  );
+  const insMixed = deriveKnowledgeInsights([...losses, ...wins]);
+  const updated = insMixed.find((i) => i.key === 'SYMBOL_SIDE:BTCUSDT:LONG')!;
+  assert.equal(updated.trades, 6);
+  assert.equal(updated.winRatePct, 50);
+  assert.equal(updated.verdict, 'NEUTRAL');
+});
+
+test('relevant insights for a candidate include its symbol/side, regime, news bucket and confidence', () => {
+  const cases: AiTradeKnowledgeCase[] = [
+    ...['a', 'b', 'c'].map((id) => baseCase({ id, symbol: 'BTCUSDT', side: 'LONG', symbolNewsScore: -0.8, confidence: 0.7, marketRegime: 'RANGE_CHOP', netPnlUsdt: -5 })),
+    ...['d', 'e', 'f'].map((id) => baseCase({ id, symbol: 'ETHUSDT', side: 'SHORT', symbolNewsScore: 0.6, netPnlUsdt: 8 })),
+  ];
+  const insights = deriveKnowledgeInsights(cases);
+  const picked = selectRelevantInsights(insights, {
+    symbol: 'BTCUSDT',
+    side: 'LONG',
+    marketRegime: 'RANGE_CHOP',
+    symbolNewsScore: -0.87,
+    confidence: 0.7,
+  });
+  const keys = picked.map((i) => i.key);
+  assert.ok(keys.includes('SYMBOL_SIDE:BTCUSDT:LONG'));
+  assert.ok(keys.includes('REGIME:RANGE_CHOP'));
+  assert.ok(keys.includes('NEWS_BIAS:LONG:NEG'));
+  assert.ok(keys.includes('CONFIDENCE:0.65–0.75'));
+  assert.ok(!keys.includes('SYMBOL_SIDE:ETHUSDT:SHORT'), 'other coin conclusions stay out of the prompt');
+
+  const block = buildKnowledgePromptBlock(cases, { symbol: 'BTCUSDT', side: 'LONG', marketRegime: 'RANGE_CHOP', symbolNewsScore: -0.87, confidence: 0.7 }, insights);
+  assert.match(block, /ВЫВОДЫ ПО НАКОПЛЕННЫМ СДЕЛКАМ/);
+  assert.match(block, /BTCUSDT LONG: 3 сделок/);
+  assert.match(block, /векторная близость/);
+});
+
+test('record persists derived insights in the store alongside cases', () => {
+  const file = tmpFile('knowledge-store.json');
+  for (const id of ['t1', 't2', 't3']) {
+    recordAiTradeKnowledgeCase(
+      baseCase({ id, symbol: 'BTCUSDT', side: 'LONG', symbolNewsScore: -0.7, confidence: 0.68, marketRegime: 'RANGE_CHOP', closedAt: Number(id.slice(1)) * 1000 }),
+      { filePath: file }
+    );
+  }
+  const store = loadAiTradeKnowledgeStore(file);
+  assert.equal(store.cases.length, 3);
+  assert.ok(store.insightsComputedAt > 0);
+  const symSide = store.insights.find((i) => i.key === 'SYMBOL_SIDE:BTCUSDT:LONG')!;
+  assert.equal(symSide.trades, 3);
+  assert.equal(symSide.verdict, 'FAILS');
+  const raw = JSON.parse(fs.readFileSync(file, 'utf-8'));
+  assert.equal(raw.version, 2);
+  assert.equal(raw.insights.length, store.insights.length);
+});
+

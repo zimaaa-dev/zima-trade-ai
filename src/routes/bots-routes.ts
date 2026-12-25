@@ -4,7 +4,7 @@ import { resolveDefaultDirectionModeForEvent } from '../lib/ai-strategy-conducto
 import { hourlyUniverse, runBotEngineCycle } from '../lib/bot-engine-cycle.ts';
 import { createDefaultBotBrain, normalizeWeights } from '../lib/bot-learning-math.ts';
 import { summarizeConductorJournal, summarizeConductorPolicyLab } from '../lib/conductor-decider.ts';
-import { loadAiTradeKnowledgeCases } from '../lib/ai-trade-knowledge.ts';
+import { loadAiTradeKnowledgeStore } from '../lib/ai-trade-knowledge.ts';
 import { KRONOS_PRED_LEN, KRONOS_SAMPLES, analyzeMarketTrendsAndRetrainingNeeds, buildAiConductorStatusPayload, computeLiveMarketSnapshotForAi, kronosForecastCache, kronosRefreshBusy, kronosRefreshQueue, kronosStatus, lastSyncedMarketEvent, resetRetrainingAlertThrottle, runAiConductorCycle } from '../lib/conductor-runtime.ts';
 import { getMskSessionRiskProfile } from '../lib/engine-math.ts';
 import { closeRealOkxLivePosition } from '../lib/okx-live-execution.ts';
@@ -43,12 +43,15 @@ app.get('/api/bots/state', (_req: Request, res: Response) => {
     conductorPolicyLab: summarizeConductorPolicyLab(systemState.conductorJournal || []),
     // AI trade knowledge base: closed real trades + the conductor context they were opened with.
     aiKnowledge: (() => {
-      const cases = loadAiTradeKnowledgeCases();
+      const store = loadAiTradeKnowledgeStore();
+      const cases = store.cases;
       const wins = cases.filter((c) => c.outcome === 'WIN').length;
       return {
         total: cases.length,
         wins,
         losses: cases.length - wins,
+        insightsComputedAt: store.insightsComputedAt,
+        insights: store.insights,
         recent: cases.slice(0, 12),
       };
     })(),

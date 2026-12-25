@@ -40,41 +40,346 @@ export interface AiTradeKnowledgeCase {
   } | null;
 }
 
-interface AiTradeKnowledgeFile {
-  version: 1;
+export interface KnowledgeInsight {
+  key: string;
+  kind: 'SYMBOL_SIDE' | 'REGIME' | 'NEWS_BIAS' | 'CONFIDENCE';
+  label: string;
+  side?: 'LONG' | 'SHORT';
+  symbol?: string;
+  trades: number;
+  wins: number;
+  winRatePct: number;
+  netPnlUsdt: number;
+  verdict: 'WORKS' | 'FAILS' | 'NEUTRAL';
+  /** Ready-to-prompt Russian conclusion. Re-derived from the cases on every save. */
+  statement: string;
   updatedAt: number;
+}
+
+export interface AiTradeKnowledgeStore {
+  cases: AiTradeKnowledgeCase[];
+  insights: KnowledgeInsight[];
+  insightsComputedAt: number;
+}
+
+interface AiTradeKnowledgeFile {
+  version: 1 | 2;
+  updatedAt: number;
+  insights?: KnowledgeInsight[];
+  insightsComputedAt?: number;
   cases: AiTradeKnowledgeCase[];
 }
 
 export const AI_TRADE_KNOWLEDGE_MAX_CASES = 300;
+/** Minimum closed trades before a grouping is stated as a conclusion. */
+export const KNOWLEDGE_INSIGHT_MIN_SAMPLE = 3;
 
 export function aiTradeKnowledgeFilePath(): string {
   const envPath = (process.env.ZIMA_AI_KNOWLEDGE_FILE || '').trim();
   return envPath ? envPath : path.resolve(process.cwd(), 'data', 'ai-trade-knowledge.json');
 }
 
-export function loadAiTradeKnowledgeCases(filePath?: string): AiTradeKnowledgeCase[] {
+export function loadAiTradeKnowledgeStore(filePath?: string): AiTradeKnowledgeStore {
   const file = filePath || aiTradeKnowledgeFilePath();
+  const empty: AiTradeKnowledgeStore = { cases: [], insights: [], insightsComputedAt: 0 };
   try {
-    if (!fs.existsSync(file)) return [];
+    if (!fs.existsSync(file)) return empty;
     const parsed = JSON.parse(fs.readFileSync(file, 'utf-8')) as Partial<AiTradeKnowledgeFile>;
-    return Array.isArray(parsed?.cases)
+    const cases = Array.isArray(parsed?.cases)
       ? parsed.cases.filter((c) => c && typeof c.symbol === 'string' && typeof c.id === 'string')
       : [];
+    const stored = Array.isArray(parsed?.insights) ? (parsed.insights as KnowledgeInsight[]) : [];
+    // Conclusions are refreshable: re-derive them when they are missing or stale.
+    const computedAt = typeof parsed?.insightsComputedAt === 'number' ? parsed.insightsComputedAt : 0;
+    const fresh =
+      stored.length > 0 && computedAt > 0 && Number(parsed?.updatedAt) >= computedAt
+        ? stored
+        : deriveKnowledgeInsights(cases);
+    return { cases, insights: fresh, insightsComputedAt: computedAt };
   } catch (err) {
     console.warn('[AI knowledge] file unreadable, starting empty:', err);
-    return [];
+    return empty;
   }
 }
 
-function writeAiTradeKnowledgeCases(cases: AiTradeKnowledgeCase[], filePath?: string): void {
+export function loadAiTradeKnowledgeCases(filePath?: string): AiTradeKnowledgeCase[] {
+  return loadAiTradeKnowledgeStore(filePath).cases;
+}
+
+function writeAiTradeKnowledgeStore(store: AiTradeKnowledgeStore, filePath?: string): void {
   const file = filePath || aiTradeKnowledgeFilePath();
-  const payload: AiTradeKnowledgeFile = { version: 1, updatedAt: Date.now(), cases };
+  const payload: AiTradeKnowledgeFile = {
+    version: 2,
+    updatedAt: Date.now(),
+    insights: store.insights,
+    insightsComputedAt: store.insightsComputedAt,
+    cases: store.cases,
+  };
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmpFile = `${file}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(payload), 'utf-8');
   fs.renameSync(tmpFile, file);
 }
+
+
+// ---------------------------------------------------------------------------
+// Lightweight feature vector + cosine similarity (no dependencies, no ML
+// runtime): every case and every live candidate become a ~15-dim numeric
+// vector; retrieval picks past trades that look most like the current setup.
+// ---------------------------------------------------------------------------
+export interface KnowledgeFeatureView {
+  symbol?: string;
+  side: 'LONG' | 'SHORT';
+  marketRegime?: string | null;
+  marketNewsScore?: number | null;
+  symbolNewsScore?: number | null;
+  confidence?: number | null;
+  compositeScore?: number | null;
+  slDistancePct?: number | null;
+  tpDistancePct?: number | null;
+  features?: AiTradeKnowledgeCase['features'] | null;
+}
+
+export type KnowledgeVector = Array<number | null>;
+
+const BULLISH_TREND_REGIMES = new Set(['BULL_EXPANSION', 'BTC_BOUNCE_REVERSAL']);
+const BEARISH_TREND_REGIMES = new Set(['MARKET_FLUSH_SHORT']);
+
+const clampNum = (v: unknown, lo: number, hi: number): number | null => {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  return Math.max(lo, Math.min(hi, v));
+};
+
+export function encodeKnowledgeVector(input: KnowledgeFeatureView): KnowledgeVector {
+  const f = input.features || {};
+  const regime = input.marketRegime || null;
+  const regimeDir = regime
+    ? BULLISH_TREND_REGIMES.has(regime)
+      ? 1
+      : BEARISH_TREND_REGIMES.has(regime)
+      ? -1
+      : 0
+    : null;
+  const regimeKnown = regime ? 1 : null;
+  const rsi = typeof f.rsi14 === 'number' ? clampNum((f.rsi14 - 50) / 25, -1, 1) : null;
+  const ema = typeof f.emaTrendBps === 'number' ? Math.tanh(f.emaTrendBps / 25) : null;
+  return [
+    input.side === 'LONG' ? 1 : -1,
+    typeof input.confidence === 'number' ? clampNum((input.confidence - 0.6) * 3, -1.5, 1.5) : null,
+    clampNum((input.compositeScore ?? NaN) * 2, -2, 2),
+    clampNum(input.symbolNewsScore, -1, 1),
+    clampNum(input.marketNewsScore, -1, 1),
+    clampNum(f.obi, -1, 1),
+    rsi,
+    ema,
+    clampNum((f.vwapDevPct ?? NaN) * 2, -2, 2),
+    clampNum(f.atrPct, 0, 5),
+    clampNum(input.slDistancePct, 0, 5),
+    clampNum(input.tpDistancePct, 0, 10),
+    regimeDir,
+    regimeKnown,
+    clampNum(f.spreadBps !== undefined ? f.spreadBps / 5 : NaN, 0, 3),
+  ];
+}
+
+export function cosineSimilarity(a: KnowledgeVector, b: KnowledgeVector): number {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  let shared = 0;
+  const len = Math.min(a.length, b.length);
+  for (let i = 0; i < len; i += 1) {
+    const x = a[i];
+    const y = b[i];
+    if (typeof x !== 'number' || typeof y !== 'number') continue;
+    dot += x * y;
+    na += x * x;
+    nb += y * y;
+    shared += 1;
+  }
+  if (shared < 3 || na === 0 || nb === 0) return 0;
+  return dot / Math.sqrt(na * nb);
+}
+
+/** Case viewed as a vector input (missing fields stay null and are skipped). */
+function caseFeatureView(c: AiTradeKnowledgeCase): KnowledgeFeatureView {
+  return {
+    symbol: c.symbol,
+    side: c.side,
+    marketRegime: c.marketRegime ?? null,
+    marketNewsScore: c.marketNewsScore ?? null,
+    symbolNewsScore: c.symbolNewsScore ?? null,
+    confidence: c.confidence ?? null,
+    compositeScore: c.compositeScore ?? null,
+    slDistancePct: c.slDistancePct ?? null,
+    tpDistancePct: c.tpDistancePct ?? null,
+    features: c.features ?? null,
+  };
+}
+
+/**
+ * Similarity = cosine of feature vectors + small explicit bonuses for exact
+ * symbol/side/regime match, so "same coin, same direction" wins ties.
+ */
+export function knowledgeSimilarity(c: AiTradeKnowledgeCase, q: KnowledgeQuery): number {
+  const cos = cosineSimilarity(encodeKnowledgeVector(caseFeatureView(c)), encodeKnowledgeVector(q));
+  let bonus = 0;
+  if (c.symbol === q.symbol) bonus += c.side === q.side ? 0.25 : 0.12;
+  if (q.marketRegime && c.marketRegime === q.marketRegime) bonus += 0.08;
+  return cos + bonus;
+}
+
+export interface RankedKnowledgeCase {
+  case: AiTradeKnowledgeCase;
+  similarity: number;
+}
+
+export function rankSimilarCases(
+  cases: AiTradeKnowledgeCase[],
+  q: KnowledgeQuery,
+  limit: number
+): RankedKnowledgeCase[] {
+  return cases
+    .map((c) => ({ case: c, similarity: knowledgeSimilarity(c, q) }))
+    .sort((a, b) => b.similarity - a.similarity || (b.case.closedAt || 0) - (a.case.closedAt || 0))
+    .slice(0, Math.max(0, limit));
+}
+
+
+// ---------------------------------------------------------------------------
+// Conclusions ("выводы"): grouped statistics re-derived from the cases on
+// every save, so they refine as new trades arrive and are never frozen.
+// A grouping is only stated as a conclusion once it has enough trades.
+// ---------------------------------------------------------------------------
+function groupInsights(
+  kind: KnowledgeInsight['kind'],
+  key: string,
+  label: string,
+  list: AiTradeKnowledgeCase[],
+  extra: Partial<Pick<KnowledgeInsight, 'side' | 'symbol'>>,
+  nowMs: number
+): KnowledgeInsight | null {
+  if (list.length < KNOWLEDGE_INSIGHT_MIN_SAMPLE) return null;
+  const wins = list.filter((c) => c.outcome === 'WIN').length;
+  const net = Number(list.reduce((acc, c) => acc + (Number(c.netPnlUsdt) || 0), 0).toFixed(2));
+  const winRatePct = Math.round((wins / list.length) * 100);
+  const verdict: KnowledgeInsight['verdict'] =
+    winRatePct >= 60 ? 'WORKS' : winRatePct <= 40 ? 'FAILS' : 'NEUTRAL';
+  const tail =
+    verdict === 'WORKS'
+      ? 'паттерн работает — можно входить увереннее'
+      : verdict === 'FAILS'
+      ? 'паттерн убыточен — избегай таких входов или требуй подтверждения'
+      : 'статистика нейтральная — решай по другим факторам';
+  return {
+    key,
+    kind,
+    label,
+    ...extra,
+    trades: list.length,
+    wins,
+    winRatePct,
+    netPnlUsdt: net,
+    verdict,
+    statement: `${label}: ${list.length} сделок, прибыльных ${winRatePct}%, итог ${fmtSigned(net)} USDT — ${tail}.`,
+    updatedAt: nowMs,
+  };
+}
+
+export function deriveKnowledgeInsights(
+  cases: AiTradeKnowledgeCase[],
+  nowMs: number = Date.now()
+): KnowledgeInsight[] {
+  const pool = (cases || []).filter((c) => Boolean(c && c.symbol));
+  const out: KnowledgeInsight[] = [];
+
+  // 1. Per symbol + side
+  const symbolSide = new Map<string, AiTradeKnowledgeCase[]>();
+  for (const c of pool) {
+    const key = `${c.symbol}:${c.side}`;
+    const arr = symbolSide.get(key) || [];
+    arr.push(c);
+    symbolSide.set(key, arr);
+  }
+  for (const [key, list] of symbolSide) {
+    const [symbol, side] = key.split(':') as [string, 'LONG' | 'SHORT'];
+    const ins = groupInsights('SYMBOL_SIDE', `SYMBOL_SIDE:${key}`, `${symbol} ${side}`, list, { symbol, side }, nowMs);
+    if (ins) out.push(ins);
+  }
+
+  // 2. Per market regime
+  const regime = new Map<string, AiTradeKnowledgeCase[]>();
+  for (const c of pool) {
+    if (!c.marketRegime) continue;
+    const arr = regime.get(c.marketRegime) || [];
+    arr.push(c);
+    regime.set(c.marketRegime, arr);
+  }
+  for (const [reg, list] of regime) {
+    const ins = groupInsights('REGIME', `REGIME:${reg}`, `Режим рынка ${reg}`, list, {}, nowMs);
+    if (ins) out.push(ins);
+  }
+
+  // 3. News bias at entry, split by side
+  for (const side of ['LONG', 'SHORT'] as const) {
+    const withNews = pool.filter((c) => c.side === side && typeof c.symbolNewsScore === 'number');
+    const neg = withNews.filter((c) => (c.symbolNewsScore as number) <= -0.4);
+    const pos = withNews.filter((c) => (c.symbolNewsScore as number) >= 0.4);
+    const mid = withNews.filter(
+      (c) => (c.symbolNewsScore as number) > -0.4 && (c.symbolNewsScore as number) < 0.4
+    );
+    const buckets: Array<[AiTradeKnowledgeCase[], string, string]> = [
+      [neg, `NEWS_BIAS:${side}:NEG`, `${side} при негативном новостном фоне по монете (score ≤ −0.40)`],
+      [pos, `NEWS_BIAS:${side}:POS`, `${side} при позитивном новостном фоне по монете (score ≥ 0.40)`],
+      [mid, `NEWS_BIAS:${side}:MID`, `${side} при нейтральном новостном фоне по монете`],
+    ];
+    for (const [list, key, label] of buckets) {
+      const ins = groupInsights('NEWS_BIAS', key, label, list, { side }, nowMs);
+      if (ins) out.push(ins);
+    }
+  }
+
+  // 4. Conductor confidence buckets
+  const confBuckets: Array<[number, number, string]> = [
+    [0.5, 0.65, '0.55–0.65'],
+    [0.65, 0.75, '0.65–0.75'],
+    [0.75, 1.01, '0.75+'],
+  ];
+  for (const [lo, hi, label] of confBuckets) {
+    const list = pool.filter(
+      (c) => typeof c.confidence === 'number' && c.confidence >= lo && c.confidence < hi
+    );
+    const ins = groupInsights('CONFIDENCE', `CONFIDENCE:${label}`, `Уверенность дирижёра ${label}`, list, {}, nowMs);
+    if (ins) out.push(ins);
+  }
+
+  return out.sort((a, b) => b.trades - a.trades || a.key.localeCompare(b.key));
+}
+
+/** Picks the conclusions that matter for the live candidate. */
+export function selectRelevantInsights(insights: KnowledgeInsight[], q: KnowledgeQuery): KnowledgeInsight[] {
+  const qSide = q.side;
+  const qNews = q.symbolNewsScore;
+  const qNewsBucket =
+    typeof qNews === 'number' ? (qNews <= -0.4 ? 'NEG' : qNews >= 0.4 ? 'POS' : 'MID') : null;
+  const picked: KnowledgeInsight[] = [];
+  for (const ins of insights || []) {
+    if (ins.kind === 'SYMBOL_SIDE') {
+      if (ins.symbol === q.symbol && ins.side === qSide) picked.push(ins);
+    } else if (ins.kind === 'REGIME') {
+      if (q.marketRegime && ins.key === `REGIME:${q.marketRegime}`) picked.push(ins);
+    } else if (ins.kind === 'NEWS_BIAS') {
+      if (ins.side === qSide && qNewsBucket && ins.key === `NEWS_BIAS:${qSide}:${qNewsBucket}`) picked.push(ins);
+    } else if (ins.kind === 'CONFIDENCE') {
+      picked.push(ins);
+    }
+  }
+  const verdictRank = { FAILS: 0, WORKS: 1, NEUTRAL: 2 } as const;
+  return picked
+    .sort((a, b) => verdictRank[a.verdict] - verdictRank[b.verdict] || b.trades - a.trades)
+    .slice(0, 6);
+}
+
 
 const numOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const shortStr = (v: unknown, max = 400): string | null =>
@@ -93,7 +398,11 @@ export function recordAiTradeKnowledgeCase(
     const maxCases = options?.maxCases ?? AI_TRADE_KNOWLEDGE_MAX_CASES;
     const existing = loadAiTradeKnowledgeCases(options?.filePath).filter((c) => c.id !== entry.id);
     const cases = [entry, ...existing].sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0)).slice(0, maxCases);
-    writeAiTradeKnowledgeCases(cases, options?.filePath);
+    const now = Date.now();
+    writeAiTradeKnowledgeStore(
+      { cases, insights: deriveKnowledgeInsights(cases, now), insightsComputedAt: now },
+      options?.filePath
+    );
     return entry;
   } catch (err) {
     console.warn('[AI knowledge] failed to record case:', err);
@@ -233,31 +542,14 @@ export function loadLatestArchivedStatsSnapshot(): { closedTrades: any[]; conduc
 
 export function saveAiTradeKnowledgeCases(cases: AiTradeKnowledgeCase[], filePath?: string): void {
   try {
-    writeAiTradeKnowledgeCases(cases, filePath);
+    const now = Date.now();
+    writeAiTradeKnowledgeStore(
+      { cases, insights: deriveKnowledgeInsights(cases, now), insightsComputedAt: now },
+      filePath
+    );
   } catch (err) {
     console.warn('[AI knowledge] failed to save backfill:', err);
   }
-}
-
-export interface KnowledgeQuery {
-  symbol: string;
-  side: 'LONG' | 'SHORT';
-  marketRegime?: string | null;
-  marketNewsScore?: number | null;
-  symbolNewsScore?: number | null;
-}
-
-export function knowledgeRelevance(c: AiTradeKnowledgeCase, q: KnowledgeQuery): number {
-  let score = 0;
-  if (c.symbol === q.symbol) score += c.side === q.side ? 4 : 2;
-  if (q.marketRegime && c.marketRegime === q.marketRegime) score += 2;
-  if (c.side === q.side) score += 1;
-  const qNews = q.symbolNewsScore ?? q.marketNewsScore;
-  const cNews = c.symbolNewsScore ?? c.marketNewsScore;
-  if (typeof qNews === 'number' && typeof cNews === 'number' && qNews !== 0 && cNews !== 0 && Math.sign(qNews) === Math.sign(cNews)) {
-    score += 1;
-  }
-  return score;
 }
 
 function formatCaseDate(ts: number): string {
@@ -293,11 +585,21 @@ function describeCaseLine(c: AiTradeKnowledgeCase): string {
   return parts.join(' ');
 }
 
+export interface KnowledgeQuery extends KnowledgeFeatureView {
+  symbol: string;
+  side: 'LONG' | 'SHORT';
+}
+
 /**
- * Builds the "past decisions" block injected into the conductor prompt.
+ * Builds the "past decisions" block injected into the conductor prompt:
+ * totals, relevant conclusions, vector-similar losing/winning cases and a rule.
  * Empty string when there is nothing to learn from yet.
  */
-export function buildKnowledgePromptBlock(cases: AiTradeKnowledgeCase[], q: KnowledgeQuery): string {
+export function buildKnowledgePromptBlock(
+  cases: AiTradeKnowledgeCase[],
+  q: KnowledgeQuery,
+  insights?: KnowledgeInsight[]
+): string {
   const pool = (cases || []).filter((c) => Boolean(c && c.symbol));
   if (pool.length === 0) return '';
   const lines: string[] = [];
@@ -322,27 +624,28 @@ export function buildKnowledgePromptBlock(cases: AiTradeKnowledgeCase[], q: Know
     if (regime.length > 0) lines.push(`В режиме ${q.marketRegime}: ${stat(regime)}.`);
   }
 
-  const rank = (list: AiTradeKnowledgeCase[]): AiTradeKnowledgeCase[] =>
-    list
-      .map((c) => ({ c, rel: knowledgeRelevance(c, q) }))
-      .sort((a, b) => b.rel - a.rel || (b.c.closedAt || 0) - (a.c.closedAt || 0))
-      .slice(0, 3)
-      .map((x) => x.c);
+  // Conclusions derived from accumulated trades; refine on every new closed trade.
+  const allInsights = Array.isArray(insights) ? insights : deriveKnowledgeInsights(pool);
+  const relevantInsights = selectRelevantInsights(allInsights, q);
+  if (relevantInsights.length > 0) {
+    lines.push('ВЫВОДЫ ПО НАКОПЛЕННЫМ СДЕЛКАМ (авто-пересчёт; уточняются по мере новых сделок):');
+    for (const ins of relevantInsights) lines.push(`  - ${ins.statement}`);
+  }
 
-  const losers = rank(pool.filter((c) => c.outcome === 'LOSS'));
+  const losers = rankSimilarCases(pool.filter((c) => c.outcome === 'LOSS'), q, 3).map((r) => r.case);
   if (losers.length > 0) {
-    lines.push('Похожие УБЫТОЧНЫЕ входы (не повторяй эти ошибки):');
+    lines.push('Похожие УБЫТОЧНЫЕ входы (векторная близость; не повторяй эти ошибки):');
     for (const c of losers) lines.push(`  - ${describeCaseLine(c)}`);
   }
 
-  const winners = rank(pool.filter((c) => c.outcome === 'WIN')).slice(0, 2);
+  const winners = rankSimilarCases(pool.filter((c) => c.outcome === 'WIN'), q, 2).map((r) => r.case);
   if (winners.length > 0) {
     lines.push('Похожие ПРИБЫЛЬНЫЕ входы (этот паттерн сработал):');
     for (const c of winners) lines.push(`  - ${describeCaseLine(c)}`);
   }
 
   lines.push(
-    'Правило: если кандидат похож на убыточный кейс (тот же символ/сторона/режим, негативный новостной фон, слабый compositeScore) — требуй более сильного подтверждения или выбирай REJECT.'
+    'Правило: если кандидат похож на убыточный кейс или попадает под вывод «паттерн убыточен» — требуй более сильного подтверждения или выбирай REJECT.'
   );
   return lines.join('\n');
 }
