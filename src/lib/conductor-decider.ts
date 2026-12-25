@@ -70,9 +70,11 @@ export interface ConductorVerdict {
 
 // Confidence threshold for an APPROVE verdict. Overridable via ZIMA_CONDUCTOR_MIN_CONFIDENCE so the
 // threshold can be recalibrated from .env after accumulating a decision window without a code change.
+// 0.65 default: own trade history shows the 0.55–0.65 confidence band is loss-making
+// (17% wins, -21 USDT) while 0.75+ is profitable (60% wins, +32 USDT).
 const envMinConfidence = Number(process.env.ZIMA_CONDUCTOR_MIN_CONFIDENCE);
 export const CONDUCTOR_MIN_CONFIDENCE =
-  Number.isFinite(envMinConfidence) && envMinConfidence > 0 && envMinConfidence < 1 ? envMinConfidence : 0.55;
+  Number.isFinite(envMinConfidence) && envMinConfidence > 0 && envMinConfidence < 1 ? envMinConfidence : 0.65;
 
 export function buildConductorDecisionPrompt(input: {
   candidate: ConductorCandidateInput;

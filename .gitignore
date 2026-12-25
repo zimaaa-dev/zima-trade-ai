@@ -23,6 +23,7 @@ data/runtime_state.json
 data/auth_config.json
 data/parquet/
 data/stats-archive/
+data/ledger/
 *.parquet
 *.sqlite
 *.db

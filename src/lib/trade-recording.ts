@@ -40,6 +40,7 @@ import {
 } from './shadow-learning.ts';
 import { emitAppNotificationViaHook } from './runtime-hooks.ts';
 import { buildKnowledgeCaseFromTrade, recordAiTradeKnowledgeCase } from './ai-trade-knowledge.ts';
+import { appendLedgerTrade } from './trade-ledger.ts';
 
 // Helper to record a closed position into closedTrades, walletLedger, and trigger Online RL Brain Adaptation
 export function recordClosedPosition(
@@ -118,6 +119,30 @@ export function recordClosedPosition(
   // verdict / news context captured on the position at entry.
   if (!isPartial) {
     recordAiTradeKnowledgeCase(buildKnowledgeCaseFromTrade(trade, pos.aiContext));
+    appendLedgerTrade({
+      id: trade.id,
+      closedAt: trade.closedAt,
+      symbol: trade.symbol,
+      side: trade.side,
+      exitReason: trade.exitReason,
+      netPnlUsdt: trade.netPnlUsdt,
+      grossPnlUsdt: trade.grossPnlUsdt,
+      feeUsdt: trade.feeUsdt,
+      fundingUsdt: trade.fundingUsdt,
+      roePct: trade.roePct,
+      leverage: trade.leverage,
+      qty: trade.qty,
+      entryPrice: trade.entryPrice,
+      exitPrice: trade.exitPrice,
+      openedAt: trade.openedAt,
+      botId: trade.botId,
+      botName: trade.botName,
+      exitType: trade.exitType ?? null,
+      fillSource: trade.fillSource ?? null,
+      exchangeFillPrice: trade.exchangeFillPrice ?? null,
+      xaiDecisionId: trade.xaiDecisionId ? String(trade.xaiDecisionId) : null,
+      aiContext: pos.aiContext ?? null,
+    });
   }
 
   systemState.totalRealizedPnlUsdt = Number((systemState.totalRealizedPnlUsdt + trade.netPnlUsdt).toFixed(2));

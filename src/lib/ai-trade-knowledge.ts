@@ -49,6 +49,9 @@ export interface KnowledgeInsight {
   trades: number;
   wins: number;
   winRatePct: number;
+  /** 95% Wilson score interval of the win rate, percent. Shows how much the sample can be trusted. */
+  winRateLowPct?: number;
+  winRateHighPct?: number;
   netPnlUsdt: number;
   verdict: 'WORKS' | 'FAILS' | 'NEUTRAL';
   /** Ready-to-prompt Russian conclusion. Re-derived from the cases on every save. */
@@ -75,7 +78,18 @@ export const AI_TRADE_KNOWLEDGE_MAX_CASES = 300;
 /** Minimum closed trades before a grouping is stated as a conclusion. */
 export const KNOWLEDGE_INSIGHT_MIN_SAMPLE = 3;
 /** Bump when the conclusion rules change: stored insights are then re-derived. */
-export const KNOWLEDGE_INSIGHTS_VERSION = 2;
+export const KNOWLEDGE_INSIGHTS_VERSION = 3;
+
+/** 95% Wilson score interval for a win rate (wins out of trades), in percent. */
+export function wilsonWinRateIntervalPct(wins: number, trades: number, z = 1.96): [number, number] {
+  if (!Number.isFinite(wins) || !Number.isFinite(trades) || trades <= 0) return [0, 100];
+  const p = Math.min(1, Math.max(0, wins / trades));
+  const z2 = z * z;
+  const denom = 1 + z2 / trades;
+  const centre = (p + z2 / (2 * trades)) / denom;
+  const half = (z * Math.sqrt((p * (1 - p)) / trades + z2 / (4 * trades * trades))) / denom;
+  return [Math.round(Math.max(0, centre - half) * 100), Math.round(Math.min(1, centre + half) * 100)];
+}
 
 export function aiTradeKnowledgeFilePath(): string {
   const envPath = (process.env.ZIMA_AI_KNOWLEDGE_FILE || '').trim();
@@ -291,6 +305,7 @@ function groupInsights(
       : highWinRate && net <= 0
       ? 'винрейт высокий, но итог в минусе — прибыльные сделки мелкие, убыточные крупные, следи за TP/SL'
       : 'статистика нейтральная — решай по другим факторам';
+  const [winRateLowPct, winRateHighPct] = wilsonWinRateIntervalPct(wins, list.length);
   return {
     key,
     kind,
@@ -299,9 +314,11 @@ function groupInsights(
     trades: list.length,
     wins,
     winRatePct,
+    winRateLowPct,
+    winRateHighPct,
     netPnlUsdt: net,
     verdict,
-    statement: `${label}: ${list.length} сделок, прибыльных ${winRatePct}%, итог ${fmtSigned(net)} USDT — ${tail}.`,
+    statement: `${label}: ${list.length} сделок, прибыльных ${winRatePct}%, итог ${fmtSigned(net)} USDT — ${tail} (95% ДИ винрейта ${winRateLowPct}–${winRateHighPct}%).`,
     updatedAt: nowMs,
   };
 }
@@ -361,7 +378,7 @@ export function deriveKnowledgeInsights(
 
   // 4. Conductor confidence buckets
   const confBuckets: Array<[number, number, string]> = [
-    [0.5, 0.65, '0.55–0.65'],
+    [0.55, 0.65, '0.55–0.65'],
     [0.65, 0.75, '0.65–0.75'],
     [0.75, 1.01, '0.75+'],
   ];
@@ -400,6 +417,35 @@ export function selectRelevantInsights(insights: KnowledgeInsight[], q: Knowledg
     .slice(0, 6);
 }
 
+
+const KNOWLEDGE_CONFIDENCE_BUCKETS: Array<[string, number, number]> = [
+  ['0.55–0.65', 0.55, 0.65],
+  ['0.65–0.75', 0.65, 0.75],
+  ['0.75+', 0.75, 1],
+];
+
+/** Fewer closed trades than this in a confidence bucket and it cannot move the floor. */
+export const KNOWLEDGE_ADAPTIVE_MIN_SAMPLE = 8;
+
+/**
+ * Confidence floor implied by the accumulated evidence: a confidence bucket concluded as
+ * FAILS (with enough trades) lifts the floor to the top edge of that bucket, but only while
+ * the next bucket up has enough evidence and is not itself failing. The top bucket failing
+ * never blocks trading (that would be a halt switch, not a threshold).
+ */
+export function adaptiveMinConfidence(insights: KnowledgeInsight[], base: number): number {
+  let floor = base;
+  for (let i = 0; i < KNOWLEDGE_CONFIDENCE_BUCKETS.length - 1; i++) {
+    const [label, , hi] = KNOWLEDGE_CONFIDENCE_BUCKETS[i];
+    const ins = (insights || []).find((x) => x.key === `CONFIDENCE:${label}`);
+    if (!ins || ins.verdict !== 'FAILS' || ins.trades < KNOWLEDGE_ADAPTIVE_MIN_SAMPLE) continue;
+    const nextLabel = KNOWLEDGE_CONFIDENCE_BUCKETS[i + 1][0];
+    const next = (insights || []).find((x) => x.key === `CONFIDENCE:${nextLabel}`);
+    if (!next || next.verdict === 'FAILS' || next.trades < KNOWLEDGE_ADAPTIVE_MIN_SAMPLE) continue;
+    floor = Math.max(floor, hi);
+  }
+  return Math.min(1, Number(floor.toFixed(4)));
+}
 
 const numOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const shortStr = (v: unknown, max = 400): string | null =>

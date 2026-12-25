@@ -612,6 +612,7 @@ export const PERSIST_FILE = path.join(PERSIST_DIR, 'runtime_state.json');
 export let lastSavedAtTs = Date.now();
 let persistDebounceTimer: NodeJS.Timeout | null = null;
 let isPersistingToDisk = false;
+let persistTmpSeq = 0;
 
 function buildPersistPayload() {
   return {
@@ -699,7 +700,9 @@ export function savePersistedState(immediate: boolean = false): void {
         fs.mkdirSync(PERSIST_DIR, { recursive: true });
       }
       const payload = buildPersistPayload();
-      const tmpFile = `${PERSIST_FILE}.tmp`;
+      // Unique temp name: a sync write must never rename/delete the temp file of an
+      // in-flight async write (that race caused ENOENT rename errors).
+      const tmpFile = `${PERSIST_FILE}.tmp-${process.pid}-${++persistTmpSeq}`;
       fs.writeFileSync(tmpFile, JSON.stringify(payload), 'utf-8');
       fs.renameSync(tmpFile, PERSIST_FILE);
       lastSavedAtTs = payload.savedAt;
@@ -721,7 +724,7 @@ export function savePersistedState(immediate: boolean = false): void {
         await fs.promises.mkdir(PERSIST_DIR, { recursive: true });
       }
       const payload = buildPersistPayload();
-      const tmpFile = `${PERSIST_FILE}.tmp`;
+      const tmpFile = `${PERSIST_FILE}.tmp-${process.pid}-${++persistTmpSeq}`;
       await fs.promises.writeFile(tmpFile, JSON.stringify(payload), 'utf-8');
       await fs.promises.rename(tmpFile, PERSIST_FILE);
       lastSavedAtTs = payload.savedAt;

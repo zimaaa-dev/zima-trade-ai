@@ -15,6 +15,8 @@ import {
   encodeKnowledgeVector,
   cosineSimilarity,
   knowledgeSimilarity,
+  adaptiveMinConfidence,
+  wilsonWinRateIntervalPct,
   type AiTradeKnowledgeCase,
 } from './ai-trade-knowledge';
 
@@ -285,3 +287,54 @@ test('verdict requires winrate and PnL to agree; disagreement is NEUTRAL with a 
   assert.equal(reloaded.insights.find((i) => i.key === 'SYMBOL_SIDE:SOLUSDT:LONG')!.verdict, 'NEUTRAL');
 });
 
+test('adaptive confidence floor: a failing low-confidence band lifts the floor only with enough evidence above', () => {
+  const mk = (n: number, confidence: number, pnl: number, prefix: string): AiTradeKnowledgeCase[] =>
+    Array.from({ length: n }, (_, i) =>
+      baseCase({
+        id: `${prefix}${i}`,
+        symbol: 'BTCUSDT',
+        side: 'LONG',
+        confidence,
+        netPnlUsdt: pnl,
+        outcome: pnl >= 0 ? 'WIN' : 'LOSS',
+        exitReason: pnl >= 0 ? 'TP_HIT' : 'SL_HIT',
+        closedAt: i * 1000,
+      })
+    );
+
+  // 9 losses at 0.60 (FAILS) + 8 wins at 0.70 (WORKS): floor rises from 0.55 to 0.65
+  const strong = deriveKnowledgeInsights([...mk(9, 0.6, -5, 'l'), ...mk(8, 0.7, 4, 'w')]);
+  assert.equal(adaptiveMinConfidence(strong, 0.55), 0.65);
+  // base already higher is never lowered
+  assert.equal(adaptiveMinConfidence(strong, 0.75), 0.75);
+
+  // The band above has only 5 trades: not enough evidence, floor stays.
+  const thin = deriveKnowledgeInsights([...mk(9, 0.6, -5, 'l'), ...mk(5, 0.7, 4, 'w')]);
+  assert.equal(adaptiveMinConfidence(thin, 0.55), 0.55);
+
+  // The band above is failing too: raising would be arbitrary, floor stays.
+  const bothBad = deriveKnowledgeInsights([...mk(9, 0.6, -5, 'l'), ...mk(8, 0.7, -3, 'w')]);
+  assert.equal(adaptiveMinConfidence(bothBad, 0.55), 0.55);
+
+  // No insights at all: base floor.
+  assert.equal(adaptiveMinConfidence([], 0.65), 0.65);
+});
+
+
+
+test('wilson win-rate interval: brackets the estimate and narrows with the sample', () => {
+  assert.deepEqual(wilsonWinRateIntervalPct(3, 3), [44, 100]);
+  assert.deepEqual(wilsonWinRateIntervalPct(5, 10), [24, 76]);
+  assert.deepEqual(wilsonWinRateIntervalPct(0, 0), [0, 100]);
+  const wide = wilsonWinRateIntervalPct(5, 10);
+  const narrow = wilsonWinRateIntervalPct(500, 1000);
+  assert.ok(narrow[1] - narrow[0] < wide[1] - wide[0]);
+
+  const cases = Array.from({ length: 10 }, (_, i) =>
+    baseCase({ id: `w${i}`, symbol: 'SOLUSDT', side: 'LONG', netPnlUsdt: 3, outcome: 'WIN', exitReason: 'TP_HIT' })
+  );
+  const ins = deriveKnowledgeInsights(cases).find((x) => x.key === 'SYMBOL_SIDE:SOLUSDT:LONG')!;
+  assert.ok(typeof ins.winRateLowPct === 'number' && typeof ins.winRateHighPct === 'number');
+  assert.ok(ins.winRateLowPct! <= ins.winRatePct && ins.winRatePct <= ins.winRateHighPct!);
+  assert.match(ins.statement, /95% ДИ винрейта/);
+});

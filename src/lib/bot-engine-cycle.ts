@@ -16,7 +16,9 @@ import {
   backfillKnowledgeCasesFromHistory,
   buildKnowledgePromptBlock,
   loadLatestArchivedStatsSnapshot,
+  adaptiveMinConfidence,
 } from './ai-trade-knowledge.ts';
+import { appendLedgerDecision } from './trade-ledger.ts';
 
 import {
   MarketEventKey,
@@ -57,6 +59,7 @@ import {
   resolveDynamicVolatilityLimitPct,
 } from './bot-learning-math.ts';
 import {
+  CONDUCTOR_MIN_CONFIDENCE,
   confidenceAllowsRealEntry,
   confidenceRiskMultiplier,
   createPaperVariantOutcomes,
@@ -1955,6 +1958,7 @@ export async function runBotEngineCycle() {
           // Kronos K-line forecast (advisory): cached 10 min per symbol, fail-open (null when sidecar is unavailable).
           // Never awaits inference (~12 s on CPU): a miss/stale symbol is refreshed in the background.
           const kronosForecast = fetchKronosForecast(targetSymbol);
+          const knowledgeAtEntry = loadAiTradeKnowledgeStore();
           const verdict = await runConductorEntryVerdict(
             {
               symbol: targetSymbol,
@@ -1994,7 +1998,7 @@ export async function runBotEngineCycle() {
               marketNewsScore: liveNewsForGate.marketNewsScore,
               strongestNews: [...sameSymbolNews, ...otherNews].slice(0, 8),
               knowledgeBlock: (() => {
-                const kb = loadAiTradeKnowledgeStore();
+                const kb = knowledgeAtEntry;
                 return (
                   buildKnowledgePromptBlock(
                     kb.cases,
@@ -2025,9 +2029,39 @@ export async function runBotEngineCycle() {
               maxConcurrentPositions: actingBot.maxConcurrentPositions ?? null,
             }
           );
+          // The confidence floor can be lifted by the knowledge base: a confidence band
+          // concluded as FAILS on enough own trades raises the minimum for a real entry.
+          const knowledgeFloor = Math.max(
+            CONDUCTOR_MIN_CONFIDENCE,
+            adaptiveMinConfidence(knowledgeAtEntry.insights, CONDUCTOR_MIN_CONFIDENCE)
+          );
           // Journal every fresh verdict and paper-track the candidate with the bot's
           // SL/TP distances — this measures whether REJECTs avoid losers (see summary).
           if (verdict && !verdict.fromCache) {
+            // Append-only ledger (never reset on deploy): the raw history for calibration,
+            // drift detection and offline evaluation.
+            appendLedgerDecision({
+              id: xaiId,
+              ts: Date.now(),
+              symbol: targetSymbol,
+              side,
+              decision: verdict.decision,
+              confidence: verdict.confidence,
+              modelUsed: verdict.modelUsed || verdict.rawSource || null,
+              reasonRu: verdict.reasonRu || null,
+              compositeScore: evalResult.compositeScore,
+              slDistancePct: evalResult.slDistancePct,
+              tpDistancePct: evalResult.slDistancePct * (Number(actingBot.tpSlRatio) || 1.9),
+              botId: actingBot.agentId,
+              botName: actingBot.name,
+              marketRegime: systemState.currentAiConductorDecision?.primaryEvent ?? null,
+              symbolNewsScore:
+                liveNewsForGate.bySymbol?.[targetSymbol]?.score ?? sameSymbolNews[0]?.sentimentScore ?? null,
+              marketNewsScore: liveNewsForGate.marketNewsScore,
+              confidenceFloor: knowledgeFloor,
+              accepted:
+                verdict.decision === 'APPROVE' && verdict.confidence >= knowledgeFloor,
+            });
             // Dedup: at most one entry per symbol+side+decision per window (10 min) keeps stats
             // clean; override: ZIMA_JOURNAL_DEDUP_MIN. The decision is part of the key: a REJECT
             // must not swallow a later APPROVE (it opens a trade and was lost from the journal),
@@ -2068,8 +2102,12 @@ export async function runBotEngineCycle() {
             if (systemState.conductorJournal.length > 500) systemState.conductorJournal.pop();
             }
           }
-          if (!verdictAllowsTrade(verdict, { symbol: targetSymbol, side })) {
-            const gateReason = verdict
+          const baseAllows = verdictAllowsTrade(verdict, { symbol: targetSymbol, side });
+          const floorBlocks = baseAllows && verdict!.confidence < knowledgeFloor;
+          if (!baseAllows || floorBlocks) {
+            const gateReason = floorBlocks
+              ? `Порог уверенности поднят по выводам базы знаний до ${knowledgeFloor.toFixed(2)}: APPROVE ${verdict!.confidence.toFixed(2)} не принят (${verdict!.reasonRu})`
+              : verdict
               ? `Дирижёр отклонил вход (${verdict.decision}, уверенность ${verdict.confidence.toFixed(2)}): ${verdict.reasonRu}`
               : 'Дирижёр недоступен или вердикт невалиден — вход запрещён (fail-safe)';
             const gateRecord: XaiDecisionRecord = {

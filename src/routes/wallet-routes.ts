@@ -6,7 +6,7 @@ import { lastSavedAtTs, savePersistedState, syncVirtualPortfolioAndOwnershipStat
 import { addBotLog } from '../lib/trade-recording.ts';
 import { validatePortfolioAllocations } from '../lib/virtual-portfolio.ts';
 import { calculatePortfolioSummary } from '../lib/wallet-math.ts';
-import { buildWalletRiskTelemetry, computeTotalOpenStopRiskPct } from '../lib/wallet-risk.ts';
+import { buildWalletRiskTelemetry, computeTotalOpenStopRiskPct, getEntryBlockEvents } from '../lib/wallet-risk.ts';
 
 import type * as ServerModule from '../../server.ts';
 
@@ -48,6 +48,7 @@ app.get('/api/wallet', (_req: Request, res: Response) => {
     portfolioLedger: systemState.portfolioLedger || [],
     positionOwnership: systemState.positionOwnership || [],
     riskEvents: systemState.riskEvents || [],
+    entryBlockEvents: getEntryBlockEvents(),
     reconciliation,
     persistence: {
       enabled: true,
@@ -194,6 +195,7 @@ app.get('/api/portfolios', (_req: Request, res: Response) => {
     exchangeFills: (systemState.exchangeFills || []).slice(0, 50),
     positionOwnership: systemState.positionOwnership || [],
     riskEvents: (systemState.riskEvents || []).slice(0, 50),
+    entryBlockEvents: getEntryBlockEvents().slice(0, 50),
     reconciliation,
   });
 });

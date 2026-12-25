@@ -158,12 +158,27 @@ export function syncDrawdownAndAutoRecovery(): void {
 }
 
 // Stage 2, 4, 5 Helpers: Virtual Portfolios, Position Ownership, Stop-Risk, MTF Context
+// Screen-level skips (ownership / MTF conflict while scanning candidates) are routine
+// filtering, not risk. Keeping them out of systemState.riskEvents stops them from
+// flushing real WARNING/CRITICAL events out of the 150-slot ring.
+export const ENTRY_BLOCK_RING_MAX = 150;
+const entryBlockRing: RiskEventRecord[] = [];
+
+export function getEntryBlockEvents(): RiskEventRecord[] {
+  return entryBlockRing;
+}
+
 export function recordRiskEvent(params: Omit<RiskEventRecord, 'id' | 'timestamp'>): void {
   const evt: RiskEventRecord = {
     id: `risk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     timestamp: Date.now(),
     ...params,
   };
+  if (params.severity === 'INFO' && params.actionTaken === 'SKIP_CANDIDATE') {
+    entryBlockRing.unshift(evt);
+    if (entryBlockRing.length > ENTRY_BLOCK_RING_MAX) entryBlockRing.pop();
+    return;
+  }
   systemState.riskEvents = [evt, ...(systemState.riskEvents || [])].slice(0, 150);
 }
 
