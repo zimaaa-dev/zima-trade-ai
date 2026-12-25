@@ -39,6 +39,7 @@ import {
   type ShadowTradeRecord,
 } from './shadow-learning.ts';
 import { emitAppNotificationViaHook } from './runtime-hooks.ts';
+import { buildKnowledgeCaseFromTrade, recordAiTradeKnowledgeCase } from './ai-trade-knowledge.ts';
 
 // Helper to record a closed position into closedTrades, walletLedger, and trigger Online RL Brain Adaptation
 export function recordClosedPosition(
@@ -111,6 +112,12 @@ export function recordClosedPosition(
   systemState.closedTrades.unshift(trade);
   if (systemState.closedTrades.length > 500) {
     systemState.closedTrades.pop();
+  }
+
+  // AI trade knowledge base: keep the closed trade together with the conductor
+  // verdict / news context captured on the position at entry.
+  if (!isPartial) {
+    recordAiTradeKnowledgeCase(buildKnowledgeCaseFromTrade(trade, pos.aiContext));
   }
 
   systemState.totalRealizedPnlUsdt = Number((systemState.totalRealizedPnlUsdt + trade.netPnlUsdt).toFixed(2));

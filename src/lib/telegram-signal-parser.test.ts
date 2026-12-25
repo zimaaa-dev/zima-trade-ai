@@ -273,3 +273,21 @@ test('Telegram parser accurately extracts @ne_investor TON LONG & BTC weakness c
 });
 
 
+
+test('parseMarketNewsHeadline reads "бычья ловушка / не выйдем выше / боковик" post as BEARISH and strips promo footer', () => {
+  const post =
+    'Добрый день, друзья 🙂 Всех католиков, с Рождеством 🎄 Не за горами и Новый год, уже придумали, как будете отмечать? 🔥 $BTC , тем временем, борется за уровень $50к, не думаю, что полноценно выйдем выше, больше похоже на бычью ловушку, плюс мы все еще в боковике 🕯 Легальная покупка крипты Бонус $50 на Bybit Торговый канал с сигналами';
+  const parsed = parseMarketNewsHeadline(post, { postId: 'ne_investor/rozhdestvo' });
+  assert.equal(parsed.isRelevantNews, true);
+  assert.equal(parsed.symbol, 'BTCUSDT');
+  assert.equal(parsed.sentiment, 'BEARISH');
+  assert.ok(parsed.sentimentScore <= -0.7, `expected strongly negative score, got ${parsed.sentimentScore}`);
+  assert.ok(!/Бонус \$50 на Bybit/.test(parsed.rawText), 'promo footer must be stripped from the headline text');
+
+  const bullTrapEn = parseMarketNewsHeadline('Bitcoin looks like a bull trap here, not likely to break above 50k resistance level');
+  assert.equal(bullTrapEn.sentiment, 'BEARISH');
+
+  const bearTrap = parseMarketNewsHeadline('BTC скинули ниже поддержки, но это медвежья ловушка — ждём вынос шортов и возврат наверх');
+  assert.equal(bearTrap.sentiment, 'BULLISH');
+});
+

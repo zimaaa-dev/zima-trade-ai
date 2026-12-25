@@ -49,6 +49,8 @@ export interface ConductorMarketContextInput {
   orderFlowAdvisories?: string[]; // public flow slices (liquidations/taker flow/OI/smartmoney), advisory only
   kronosAdvisory?: string | null; // Kronos K-line model forecast line (sidecar), advisory only
   marketNewsScore?: number | null;
+  /** Compact summary of similar past real trades (AI trade knowledge base). */
+  knowledgeBlock?: string | null;
   strongestNews?: ConductorNewsItemInput[];
   openPositionsCount: number;
   maxConcurrentPositions?: number | null;
@@ -125,6 +127,13 @@ export function buildConductorDecisionPrompt(input: {
     '',
     'СИЛЬНЕЙШИЕ СВЕЖИЕ НОВОСТИ (сортировка по силе, не терялись при сканировании):',
     newsLines || 'нет',
+    ...(m.knowledgeBlock
+      ? [
+          '',
+          'БАЗА ЗНАНИЙ: ПРОШЛЫЕ РЕШЕНИЯ И РЕАЛЬНЫЕ СДЕЛКИ (учись на них, не повторяй убыточные входы):',
+          m.knowledgeBlock,
+        ]
+      : []),
   ].join('\n');
 }
 

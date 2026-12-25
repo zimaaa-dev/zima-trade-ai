@@ -119,6 +119,7 @@ const BULLISH_RULES: Array<{ pattern: RegExp; weight: number; label: string }> =
   { pattern: /(shorts?\s+(?:are\s+|were\s+)?liquidated|short\s+sellers\s+lose|short\s+squeeze|ликвидаци[йя]\s+шорт|вынос\s+шорт)/i, weight: 3.2, label: 'вынос/ликвидация шортов (рост)' },
   { pattern: /\b(bullish|breakout|inflow|accumulation|surge|surges|rally|rallies|massive investment|circuit breaker.*surge)\b/i, weight: 1.9, label: 'bullish flow' },
   { pattern: /(дать отскок|ждем отскок|локальный отскок)/i, weight: 1.1, label: 'ожидание отскока' },
+  { pattern: /(медвеж[а-яё]*\s+ловушк|bear(?:ish)?\s+trap|ложный\s+пробой\s+вниз)/i, weight: 2.6, label: 'медвежья ловушка (рост)' },
 ];
 
 /**
@@ -136,6 +137,9 @@ const BEARISH_RULES: Array<{ pattern: RegExp; weight: number; label: string }> =
   { pattern: /(чистый недельный отток|идут оттоки|крипта льется|настоящая распродажа|рынок обвалился|попали под распродажу|продавить рыночек|continues to crash|falls under|plunge|selloff)/i, weight: 2.4, label: 'оттоки / распродажа' },
   { pattern: /\b(bearish|outflow|dump|crash)\b/i, weight: 2.0, label: 'bearish flow' },
   { pattern: /(?<!shorts?\s+(?:are\s+|were\s+)?)(?<!шортов\s)\bliquidated\b/i, weight: 1.4, label: 'liquidation pressure' },
+  { pattern: /(быч[а-яё]*\s+ловушк|bull(?:ish)?\s+trap|ложный\s+пробой\s+вверх)/i, weight: 2.6, label: 'бычья ловушка (падение)' },
+  { pattern: /(не\s+думаю,?\s+что\s+(?:полноценно\s+)?выйд[а-яё]*\s+выше|не\s+выйд[а-яё]*\s+выше|вряд\s+ли\s+выйд[а-яё]*\s+выше|не\s+ожидаю\s+(?:роста|выхода)\s+выше|not\s+(?:going|likely)\s+to\s+(?:break|go)\s+(?:above|higher))/i, weight: 1.9, label: 'не ждёт выхода выше' },
+  { pattern: /(вс[её]\s+ещ[её]\s+в\s+боковик|оста[её]мся\s+в\s+боковик|застрял[а-яё]*\s+в\s+боковик|в\s+боковик[ее]\b|только\s+боковик|range[- ]?bound|sideways\s+market)/i, weight: 0.7, label: 'боковик / нет тренда' },
 ];
 
 export interface NewsHeadlineRiskAssessment {
@@ -304,6 +308,22 @@ const NEWS_PROMO_NOISE_PATTERNS: RegExp[] = [
   /(реклама|партнерский материал|розыгрыш призов|праздничных наградах|призовой пул|подписывайся на наш запасной|лидерборд|p2p-мерчант|еженедельных наградах|дисклеймер:\s*это общий анонс)/i,
 ];
 
+// Affiliate/promo footers appended to analyst Telegram posts (e.g. "Легальная покупка
+// крипты Бонус $50 на Bybit Торговый канал с сигналами") carry no market view and
+// must not pollute the headline text or the sentiment score.
+const NEWS_PROMO_FOOTER_PATTERNS: RegExp[] = [
+  /\s*(?:легальная|простая|выгодная|удобная)\s+покупка\s+крипт[ыа][^]*$/i,
+  /\s*(?:бонус|бонусы)\s*\$?\s*\d+[^]*?\b(?:bybit|by\s*bit|okx|binance)\b[^]*$/i,
+  /\s*(?:торговый|сигнальный)\s+канал\s+с\s+сигналами[^]*$/i,
+  /\s*(?:открыть\s+сч[её]т|регистрация)\s+(?:на|в)\s+(?:bybit|okx|binance)[^]*$/i,
+];
+
+export function stripNewsPromoFooter(text: string): string {
+  let out = text;
+  for (const re of NEWS_PROMO_FOOTER_PATTERNS) out = out.replace(re, '');
+  return out.replace(/\s+/g, ' ').trim();
+}
+
 const MACRO_NEWS_BULLISH_RULES: Array<{ pattern: RegExp; weight: number; label: string }> = [
   { pattern: /(fed|powell|fomc).{0,40}(rate cut|dovish|easing|cuts? rates|pivot)/i, weight: 2.2, label: 'dovish Fed' },
   { pattern: /(inflation|cpi|ppi).{0,30}(cools|falls|slows|lower than expected|drops)/i, weight: 1.9, label: 'cooling inflation' },
@@ -349,7 +369,7 @@ export function parseMarketNewsHeadline(
   rawInput: string,
   options?: { postId?: string; publishedAt?: number; fallbackSymbol?: string; sourceUrl?: string }
 ): ParsedMarketNewsHeadline {
-  const cleaned = cleanHtmlAndEntities(rawInput);
+  const cleaned = stripNewsPromoFooter(cleanHtmlAndEntities(rawInput));
   const fallbackSymbol = options?.fallbackSymbol || 'BTCUSDT';
 
   if (cleaned.length < 18) {

@@ -9,6 +9,13 @@ import {
 } from './telegram-bot.ts';
 import { buildSymbolMtfContext, measureRealExchangePings } from './market-data.ts';
 import { recordRiskEvent } from './wallet-risk.ts';
+import {
+  loadAiTradeKnowledgeCases,
+  saveAiTradeKnowledgeCases,
+  backfillKnowledgeCasesFromHistory,
+  buildKnowledgePromptBlock,
+  loadLatestArchivedStatsSnapshot,
+} from './ai-trade-knowledge.ts';
 
 import {
   MarketEventKey,
@@ -218,6 +225,8 @@ const okxDemoUnsupportedSymbols = new Set<string>(['CLUSDT', 'UNIUSDT', 'SKHYUSD
 // (SHADOW Alpha Lab removed: single LIVE mode, conductor decides entries)
 
 // Autonomous Bot Trading Engine for Mode 1 (Shadow Forward-Testing)
+let knowledgeBackfillDone = false;
+
 export async function runBotEngineCycle() {
   if (!systemState.botTradingEnabled || systemState.isKillSwitchActive) {
     return;
@@ -225,6 +234,26 @@ export async function runBotEngineCycle() {
   const lock = acquireBotCycleLock(botCycleWatchdog, Date.now(), 30_000);
   if (!lock.acquired) {
     return;
+  }
+  if (!knowledgeBackfillDone) {
+    knowledgeBackfillDone = true;
+    try {
+      const existing = loadAiTradeKnowledgeCases();
+      // After a stats reset on update closedTrades is empty — seed the base from the
+      // archived snapshot of the previous build so lessons survive the reset.
+      const history =
+        (systemState.closedTrades || []).length > 0
+          ? { closedTrades: systemState.closedTrades, conductorJournal: systemState.conductorJournal || [] }
+          : loadLatestArchivedStatsSnapshot() || { closedTrades: [], conductorJournal: [] };
+      const merged = backfillKnowledgeCasesFromHistory({
+        closedTrades: history.closedTrades,
+        conductorJournal: history.conductorJournal,
+        existingCases: existing,
+      });
+      if (merged.length !== existing.length) saveAiTradeKnowledgeCases(merged);
+    } catch (err) {
+      console.warn('[AI knowledge] backfill failed:', err);
+    }
   }
   if (lock.staleRecovered && Date.now() - lastWatchdogRecoveryLogTs > 30_000) {
     lastWatchdogRecoveryLogTs = Date.now();
@@ -1914,6 +1943,9 @@ export async function runBotEngineCycle() {
         // AI conductor is the SOLE entry decision-maker. Deterministic gates above/below
         // only block for safety; they never open trades. No valid verdict -> no trade.
         let approvedConfidence: number | null = null;
+        // Verdict + market context captured at entry, stored on the position and
+        // written to the AI trade knowledge base when the trade closes.
+        let approvedEntryContext: Record<string, any> | null = null;
         {
           const liveNewsForGate = computeLiveNewsContext(Date.now());
           const sameSymbolNews = liveNewsForGate.strongestItems.filter((n) => n.symbol === targetSymbol);
@@ -1960,6 +1992,14 @@ export async function runBotEngineCycle() {
               kronosAdvisory: formatKronosAdvisory(kronosForecast),
               marketNewsScore: liveNewsForGate.marketNewsScore,
               strongestNews: [...sameSymbolNews, ...otherNews].slice(0, 8),
+              knowledgeBlock: buildKnowledgePromptBlock(loadAiTradeKnowledgeCases(), {
+                symbol: targetSymbol,
+                side,
+                marketRegime: systemState.currentAiConductorDecision?.primaryEvent ?? null,
+                symbolNewsScore:
+                  liveNewsForGate.bySymbol?.[targetSymbol]?.score ?? sameSymbolNews[0]?.sentimentScore ?? null,
+                marketNewsScore: liveNewsForGate.marketNewsScore,
+              }) || null,
               openPositionsCount: systemState.activePositions.length,
               maxConcurrentPositions: actingBot.maxConcurrentPositions ?? null,
             }
@@ -2085,6 +2125,27 @@ export async function runBotEngineCycle() {
             return;
           }
           approvedConfidence = verdict!.confidence;
+          approvedEntryContext = {
+            confidence: verdict!.confidence,
+            modelUsed: verdict!.modelUsed || verdict!.rawSource || null,
+            reasonRu: verdict!.reasonRu,
+            riskNoteRu: verdict!.riskNoteRu || null,
+            marketRegime: systemState.currentAiConductorDecision?.primaryEvent ?? null,
+            marketNewsScore: liveNewsForGate.marketNewsScore,
+            symbolNewsScore: liveNewsForGate.bySymbol?.[targetSymbol]?.score ?? (sameSymbolNews[0]?.sentimentScore ?? null),
+            topNews: sameSymbolNews[0]?.headline ?? null,
+            compositeScore: evalResult.compositeScore,
+            slDistancePct: evalResult.slDistancePct,
+            tpDistancePct: evalResult.slDistancePct * (Number(actingBot.tpSlRatio) || 1.9),
+            features: {
+              obi: features.obi,
+              rsi14: features.rsi14,
+              emaTrendBps: features.emaTrendBps,
+              vwapDevPct: features.vwapDeviationPct,
+              atrPct: features.atrPct,
+              spreadBps: features.spreadBps,
+            },
+          };
         }
 
         // Paper-scan mode: verdict is already journaled above; when all slots are
@@ -2464,6 +2525,7 @@ export async function runBotEngineCycle() {
               }
             : undefined,
           xaiDecisionId: xaiId,
+          aiContext: approvedEntryContext,
           isBreakEven: false,
           isTrailing: false,
           entryFeatures: {
