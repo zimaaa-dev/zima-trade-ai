@@ -40,8 +40,10 @@ import {
   resolveDefaultDirectionModeForEvent,
 } from './ai-strategy-conductor.ts';
 import {
+  BOT_ENGINE_CYCLE_HARD_TIMEOUT_MS,
   acquireBotCycleLock,
   createBotCycleWatchdogState,
+  cycleBudgetAllowsCall,
   mergeTerminalAndOkxPositionsSummary,
   releaseBotCycleLock,
   runWithHardTimeout,
@@ -277,6 +279,7 @@ export async function runBotEngineCycle() {
   }
   const cycleRunId = lock.runId;
   let timedOutOrFailed = false;
+  const cycleStartedAt = Date.now();
 
   try {
     await runWithHardTimeout(async () => {
@@ -1709,6 +1712,9 @@ export async function runBotEngineCycle() {
           const minutesToNextFunding =
             nextFundingTs > nowCycleTs ? Math.round((nextFundingTs - nowCycleTs) / 60000) : 45;
           const projectedFundingRate = okxFunding?.fundingRate ?? tickerMeta?.fundingRate ?? 0.0001;
+          // OKX reports the funding rate as a decimal per funding period (0.0001 = 0.01%);
+          // hand it to the entry conductor in percent so the prompt shows a real number.
+          (cand as any).fundingRatePct = Number((projectedFundingRate * 100).toFixed(4));
           const guards = checkMarketGuards({
             bestBid: cand.bestBid,
             bestAsk: cand.bestAsk,
@@ -1959,6 +1965,21 @@ export async function runBotEngineCycle() {
           const liveNewsForGate = computeLiveNewsContext(Date.now());
           const sameSymbolNews = liveNewsForGate.strongestItems.filter((n) => n.symbol === targetSymbol);
           const otherNews = liveNewsForGate.strongestItems.filter((n) => n.symbol !== targetSymbol);
+          if (!cycleBudgetAllowsCall({ startedAt: cycleStartedAt, nowMs: Date.now() })) {
+            // Not enough of the 26s cycle left for a 10s LLM verdict: skip this entry
+            // for this cycle instead of timing the whole cycle out mid-LLM-call.
+            addThrottledRiskGuardLog(`cycle-budget:${targetSymbol}:${side}`, {
+              botId: actingBot.agentId,
+              botName: actingBot.name,
+              symbol: targetSymbol,
+              side,
+              price: bestAsk,
+              message:
+                'Бюджет времени цикла исчерпан до вызова ИИ-дирижёра — вход отложен до следующего цикла.',
+              rttMs: systemState.pings.okx || systemState.pings.bybit,
+            });
+            return;
+          }
           const orderFlowAdvisories = await fetchOrderFlowAdvisories(targetSymbol);
           // Kronos K-line forecast (advisory): cached 10 min per symbol, fail-open (null when sidecar is unavailable).
           // Never awaits inference (~12 s on CPU): a miss/stale symbol is refreshed in the background.
@@ -1982,7 +2003,7 @@ export async function runBotEngineCycle() {
                 spreadBps: features.spreadBps,
                 atrPct: features.atrPct,
                 sentimentSignal: features.sentimentSignal,
-                fundingRatePct: (features as any).fundingRatePct ?? null,
+                fundingRatePct: (bestCandidate as any).fundingRatePct ?? (features as any).fundingRatePct ?? null,
               },
               contributions: (evalResult as any).contributions,
             },
@@ -2719,7 +2740,7 @@ export async function runBotEngineCycle() {
 
     // Measure real exchange network RTT latency (Bybit / OKX / MEXC)
     await measureRealExchangePings(false);
-    }, 26_000, 'BOT_ENGINE_CYCLE');
+    }, BOT_ENGINE_CYCLE_HARD_TIMEOUT_MS, 'BOT_ENGINE_CYCLE');
   } catch (err: any) {
     timedOutOrFailed = true;
     const stackHead = typeof err?.stack === 'string' ? err.stack.split('\n').slice(1, 4).map((l: string) => l.trim()).join(' | ') : '';

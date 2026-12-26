@@ -299,6 +299,29 @@ export async function fetchOrbitSentimentData(): Promise<unknown> {
   }
   return null;
 }
+// In-memory OI history per symbol (one sample per minute, up to 6h) so the
+// conductor sees whether open interest is growing or unwinding, not just a level.
+export const oiHistoryCache = new Map<string, Array<{ ts: number; oiUsd: number }>>();
+export const OI_HISTORY_MAX_AGE_MS = 6 * 3600_000;
+export const OI_SAMPLE_MIN_INTERVAL_MS = 60_000;
+
+export function recordOiSample(
+  symbol: string,
+  oiUsd: unknown,
+  nowMs: number
+): Array<{ ts: number; oiUsd: number }> {
+  const n = Number(oiUsd);
+  const list = oiHistoryCache.get(symbol) || [];
+  if (Number.isFinite(n) && n > 0) {
+    const last = list[list.length - 1];
+    if (!last || nowMs - last.ts >= OI_SAMPLE_MIN_INTERVAL_MS) list.push({ ts: nowMs, oiUsd: n });
+  }
+  const fresh = list.filter((s) => nowMs - s.ts <= OI_HISTORY_MAX_AGE_MS).slice(-360);
+  if (fresh.length > 0) oiHistoryCache.set(symbol, fresh);
+  else oiHistoryCache.delete(symbol);
+  return fresh;
+}
+
 export async function fetchOrderFlowAdvisories(symbol: string): Promise<string[]> {
   if (typeof symbol !== 'string' || !symbol.trim()) return [];
   const cached = orderFlowAdvisoryCache.get(symbol);
@@ -325,11 +348,15 @@ export async function fetchOrderFlowAdvisories(symbol: string): Promise<string[]
     fetchOrbitSentimentData(),
   ]);
   const liqRows: any[] = liqRes.ok ? (liqRes.data?.data ?? []).flatMap((g: any) => g?.details ?? []) : [];
+  const nowMs = Date.now();
+  const oiUsdNow = oiRes.ok ? oiRes.data?.data?.[0]?.oiUsd : undefined;
+  const oiHistory = oiUsdNow !== undefined ? recordOiSample(symbol, oiUsdNow, nowMs) : oiHistoryCache.get(symbol) || [];
   const advisories = buildOrderFlowAdvisories({
-    nowMs: Date.now(),
+    nowMs,
     liquidations: liqRows,
     trades: tradesRes.ok ? (tradesRes.data?.data ?? []) : [],
-    oiUsd: oiRes.ok ? oiRes.data?.data?.[0]?.oiUsd : undefined,
+    oiUsd: oiUsdNow,
+    oiHistory,
     smartMoney: smRes.ok ? parseSmartMoneyOverview((smRes as any).data, symbol.replace(/USDT$/, '')) : null,
   });
   const sentimentLine = sentimentData ? parseOrbitSentiment(sentimentData, symbol.replace(/USDT$/, '')) : null;

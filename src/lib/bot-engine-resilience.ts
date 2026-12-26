@@ -87,6 +87,25 @@ export function releaseBotCycleLock(
   return true;
 }
 
+// The whole engine cycle is cut off at this hard timeout. The free-LLM fallback
+// inside the entry verdict can take up to 10 s, so a verdict call must not START
+// when less than that (plus margin) is left in the cycle: otherwise the timeout
+// fires mid-call, releases the lock and the orphaned work races the next cycle.
+export const BOT_ENGINE_CYCLE_HARD_TIMEOUT_MS = 26_000;
+export const CONDUCTOR_VERDICT_RESERVE_MS = 11_000;
+
+export function cycleBudgetAllowsCall(params: {
+  startedAt: number;
+  nowMs: number;
+  hardTimeoutMs?: number;
+  callReserveMs?: number;
+}): boolean {
+  const hard = params.hardTimeoutMs ?? BOT_ENGINE_CYCLE_HARD_TIMEOUT_MS;
+  const reserve = params.callReserveMs ?? CONDUCTOR_VERDICT_RESERVE_MS;
+  const elapsed = Math.max(0, params.nowMs - params.startedAt);
+  return elapsed + reserve <= hard;
+}
+
 export async function runWithHardTimeout<T>(
   work: () => Promise<T>,
   timeoutMs: number,

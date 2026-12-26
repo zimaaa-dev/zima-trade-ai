@@ -10,6 +10,7 @@ import {
   buildOkxPositionDiff,
   mergeTerminalAndOkxPositionsSummary,
   describePositionExecutionVenue,
+  cycleBudgetAllowsCall,
 } from './bot-engine-resilience.ts';
 
 test('bot cycle watchdog lock recovers stale stuck lock without letting old run clear new run', () => {
@@ -255,3 +256,14 @@ test('reconcileOkxLivePositions clears canceled orders immediately and stale pha
 });
 
 
+
+test('cycle budget: a verdict call is started only while its reserve fits in the hard timeout', () => {
+  const T = 1_000_000;
+  assert.equal(cycleBudgetAllowsCall({ startedAt: T, nowMs: T }), true);
+  // 15s elapsed + 11s reserve = exactly 26s -> allowed; one ms later -> not.
+  assert.equal(cycleBudgetAllowsCall({ startedAt: T, nowMs: T + 15_000 }), true);
+  assert.equal(cycleBudgetAllowsCall({ startedAt: T, nowMs: T + 15_001 }), false);
+  assert.equal(cycleBudgetAllowsCall({ startedAt: T, nowMs: T + 40_000 }), false);
+  assert.equal(cycleBudgetAllowsCall({ startedAt: T, nowMs: T - 5_000 }), true);
+  assert.equal(cycleBudgetAllowsCall({ startedAt: T, nowMs: T + 5_000, hardTimeoutMs: 10_000, callReserveMs: 6_000 }), false);
+});

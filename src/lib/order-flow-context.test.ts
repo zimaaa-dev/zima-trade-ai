@@ -101,3 +101,16 @@ test('combined advisories keep flow-first order and skip nulls', () => {
   assert.match(out[2], /Открытый интерес/);
   assert.match(out[3], /Smartmoney/);
 });
+
+test('open interest advisory quotes the change % from the OI history once it is old enough', () => {
+  const T = 1_800_000_000_000;
+  const flat = buildOpenInterestAdvisory(1_500_000_000, [{ ts: T - 30 * 60_000, oiUsd: 1_200_000_000 }, { ts: T, oiUsd: 1_500_000_000 }]);
+  assert.match(flat!, /Открытый интерес \(OKX SWAP\): \$1\.50B \(\+25\.00% за 30 мин\)/);
+  const down = buildOpenInterestAdvisory(900_000_000, [{ ts: T - 60 * 60_000, oiUsd: 1_000_000_000 }, { ts: T, oiUsd: 900_000_000 }]);
+  assert.match(down!, /-10\.00% за 60 мин/);
+  // Too young to quote a change: plain level only.
+  const young = buildOpenInterestAdvisory(1_500_000_000, [{ ts: T - 4 * 60_000, oiUsd: 1_200_000_000 }, { ts: T, oiUsd: 1_500_000_000 }]);
+  assert.equal(young, 'Открытый интерес (OKX SWAP): $1.50B');
+  // Single sample: plain level only.
+  assert.equal(buildOpenInterestAdvisory(1_500_000_000, [{ ts: T, oiUsd: 1_500_000_000 }]), 'Открытый интерес (OKX SWAP): $1.50B');
+});

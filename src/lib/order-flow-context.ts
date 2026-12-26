@@ -86,10 +86,26 @@ export function buildTakerFlowAdvisory(trades: TradeRowInput[] | null | undefine
   return `Taker flow по последним сделкам: покупки ${buyPct}% объёма${skew}`;
 }
 
-export function buildOpenInterestAdvisory(oiUsd: unknown): string | null {
+export interface OiSample {
+  ts: number;
+  oiUsd: number;
+}
+
+/** Minimum age of the oldest sample before a change % is quoted. */
+export const OI_DELTA_MIN_AGE_MS = 10 * 60_000;
+
+export function buildOpenInterestAdvisory(oiUsd: unknown, history?: OiSample[] | null): string | null {
   const n = toNum(oiUsd);
   if (!(n > 0)) return null;
-  return `Открытый интерес (OKX SWAP): ${fmtUsd(n)}`;
+  const base = `Открытый интерес (OKX SWAP): ${fmtUsd(n)}`;
+  if (!history || history.length < 2) return base;
+  const oldest = history[0];
+  const latestTs = history[history.length - 1].ts;
+  if (!(oldest.oiUsd > 0) || latestTs - oldest.ts < OI_DELTA_MIN_AGE_MS) return base;
+  const deltaPct = ((n - oldest.oiUsd) / oldest.oiUsd) * 100;
+  const sign = deltaPct > 0 ? '+' : '';
+  const ageMin = Math.round((latestTs - oldest.ts) / 60_000);
+  return `${base} (${sign}${deltaPct.toFixed(2)}% за ${ageMin} мин)`;
 }
 
 /**
@@ -171,6 +187,8 @@ export interface OrderFlowParts {
   liquidations?: LiquidationRowInput[] | null;
   trades?: TradeRowInput[] | null;
   oiUsd?: unknown;
+  /** Chronological OI samples for this symbol; the last one is the current reading. */
+  oiHistory?: OiSample[] | null;
   smartMoney?: string | null;
   nowMs: number;
 }
@@ -182,7 +200,7 @@ export function buildOrderFlowAdvisories(parts: OrderFlowParts): string[] {
   if (liq) out.push(liq);
   const flow = buildTakerFlowAdvisory(parts.trades);
   if (flow) out.push(flow);
-  const oi = buildOpenInterestAdvisory(parts.oiUsd);
+  const oi = buildOpenInterestAdvisory(parts.oiUsd, parts.oiHistory);
   if (oi) out.push(oi);
   if (parts.smartMoney) out.push(parts.smartMoney);
   return out;
