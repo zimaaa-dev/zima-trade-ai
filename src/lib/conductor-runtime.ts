@@ -54,7 +54,12 @@ import { recordRiskEvent } from './wallet-risk.ts';
 import { createDefaultBotBrain, extractMarketFeatures, type MarketRegimeType } from './bot-learning-math.ts';
 import { evaluateMacroNewsWindow, getMskSessionRiskProfile } from './engine-math.ts';
 import { validateAiCoordinatorContractV1 } from './strategy-contracts.ts';
-import { callOllamaCloud, callFreeCloudLlmFallback, ollamaCloud } from './llm-clients.ts';
+import {
+  callOllamaCloud,
+  callFreeCloudLlmFallback,
+  llmProviderBreaker,
+  ollamaCloud,
+} from './llm-clients.ts';
 import type { PolicyEvaluationStats, RecalibrationStats } from '../types.ts';
 
 export let isAiConductorRunning = false;
@@ -636,7 +641,7 @@ export async function runConductorEntryVerdict(
   if (cached !== undefined) return cached;
   const prompt = buildConductorDecisionPrompt({ candidate, market });
   const attempts: Array<() => Promise<{ ok: boolean; text: string; modelUsed?: string; source?: string }>> = [];
-  if (ollamaCloud.getPoolStatus().totalKeys > 0) {
+  if (ollamaCloud.getPoolStatus().totalKeys > 0 && llmProviderBreaker.canAttempt('OLLAMA_AI')) {
     attempts.push(async () => {
       const r = await callOllamaCloud(prompt, ollamaCloud.getSelectedModel() || 'gpt-oss:20b', 12000);
       return { ok: r.ok, text: r.text, modelUsed: r.modelUsed, source: 'OLLAMA_AI' };

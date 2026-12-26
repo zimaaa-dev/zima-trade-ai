@@ -19,6 +19,12 @@ import {
   buildAiProviderBases,
   extractOpenRouterReplyText,
 } from './openrouter-key-pool.ts';
+import { ProviderCircuitBreaker } from './provider-circuit-breaker.ts';
+
+// Shared breaker for the whole LLM fallback chain: after 2 consecutive failures a
+// provider is skipped for 90 s so one verdict does not walk the whole chain at
+// full timeout cost every cycle.
+export const llmProviderBreaker = new ProviderCircuitBreaker({ failureThreshold: 2, cooldownMs: 90_000 });
 
 export const initialOllamaKeys = [
   process.env.OLLAMA_API_KEYS,
@@ -54,6 +60,8 @@ export async function callOllamaCloud(
   timeoutMs?: number
 ): Promise<{ text: string; latencyMs: number; ok: boolean; modelUsed?: string; keyMasked?: string }> {
   const res = await ollamaCloud.generate(prompt, { model, timeoutMs });
+  if (res.ok && res.text) llmProviderBreaker.recordSuccess('OLLAMA_AI');
+  else llmProviderBreaker.recordFailure('OLLAMA_AI');
   return {
     text: res.text,
     latencyMs: res.latencyMs,
@@ -67,6 +75,8 @@ export async function callFreeCloudLlmFallback(
   prompt: string,
   options?: {
     timeoutMs?: number;
+    /** Wall-clock budget for the whole fallback chain; defaults to timeoutMs + 2s. */
+    totalTimeoutMs?: number;
     jsonMode?: boolean;
     systemInstruction?: string;
     isBackgroundConductor?: boolean;
@@ -80,17 +90,25 @@ export async function callFreeCloudLlmFallback(
 } | null> {
   const timeoutMs = options?.timeoutMs || 14000;
   const startedAt = Date.now();
+  // Total budget for the whole chain: a slowly failing provider must not let the
+  // sum of per-provider timeouts outlive the caller's cycle budget.
+  const totalDeadline = startedAt + (options?.totalTimeoutMs ?? timeoutMs + 2_000);
+  const remainingBudgetMs = () => totalDeadline - Date.now();
+  const hasBudget = (minMs: number) => remainingBudgetMs() >= minMs;
+  const providerTimeout = (requestedMs: number, minMs = 1_500) =>
+    Math.max(minMs, Math.min(requestedMs, remainingBudgetMs()));
 
   // 0a. Sber GigaChat (direct Russian servers, ~5ms from Cloud.ru, zero geo-blocks)
   const gigaAuthKey = normalizeGigaChatAuthKey(process.env.GIGACHAT_AUTH_KEY);
-  if (gigaAuthKey) {
+  if (gigaAuthKey && llmProviderBreaker.canAttempt('GIGACHAT_AI') && hasBudget(1_500)) {
     const gigaRes = await callGigaChatCompletion(gigaAuthKey, prompt, {
       systemInstruction: options?.systemInstruction,
       model: process.env.GIGACHAT_MODEL,
       scope: process.env.GIGACHAT_SCOPE,
-      timeoutMs,
+      timeoutMs: providerTimeout(timeoutMs),
     });
     if (gigaRes.ok && gigaRes.text) {
+      llmProviderBreaker.recordSuccess('GIGACHAT_AI');
       return {
         ok: true,
         text: gigaRes.text,
@@ -99,17 +117,23 @@ export async function callFreeCloudLlmFallback(
         latencyMs: gigaRes.latencyMs,
       };
     }
+    llmProviderBreaker.recordFailure('GIGACHAT_AI');
   }
 
   // 0b. Zhipu AI / Z.AI GLM-4-Flash (free tier, non-Cloudflare China/Alibaba servers, works directly from RU VPS)
-  if (isKeyValid(process.env.ZHIPU_API_KEY)) {
+  if (
+    isKeyValid(process.env.ZHIPU_API_KEY) &&
+    llmProviderBreaker.canAttempt('ZHIPU_AI') &&
+    hasBudget(1_500)
+  ) {
     const zhipuRes = await callZhipuCompletion(process.env.ZHIPU_API_KEY!, prompt, {
       systemInstruction: options?.systemInstruction,
       model: process.env.ZHIPU_MODEL,
       explicitBase: process.env.ZHIPU_API_BASE,
-      timeoutMs: Math.max(timeoutMs, 15000),
+      timeoutMs: providerTimeout(Math.max(timeoutMs, 15000)),
     });
     if (zhipuRes.ok && zhipuRes.text) {
+      llmProviderBreaker.recordSuccess('ZHIPU_AI');
       return {
         ok: true,
         text: zhipuRes.text,
@@ -118,27 +142,37 @@ export async function callFreeCloudLlmFallback(
         latencyMs: zhipuRes.latencyMs,
       };
     }
+    llmProviderBreaker.recordFailure('ZHIPU_AI');
   }
 
   // 1. Google Gemini API (gemini-4-hydrogen -> gemini-3.1-flash-lite with 429 quota cooldown guard)
-  const geminiRes = await callGeminiWithQuotaGuard(prompt, {
-    systemInstruction: options?.systemInstruction,
-    jsonMode: options?.jsonMode,
-    timeoutMs,
-    isBackground: options?.isBackgroundConductor,
-  });
-  if (geminiRes && geminiRes.ok && geminiRes.text) {
-    return {
-      ok: true,
-      text: geminiRes.text,
-      source: 'GEMINI_AI',
-      modelUsed: geminiRes.modelUsed,
-      latencyMs: geminiRes.latencyMs,
-    };
+  if (llmProviderBreaker.canAttempt('GEMINI_AI') && hasBudget(1_500)) {
+    const geminiRes = await callGeminiWithQuotaGuard(prompt, {
+      systemInstruction: options?.systemInstruction,
+      jsonMode: options?.jsonMode,
+      timeoutMs: providerTimeout(timeoutMs),
+      isBackground: options?.isBackgroundConductor,
+    });
+    if (geminiRes && geminiRes.ok && geminiRes.text) {
+      llmProviderBreaker.recordSuccess('GEMINI_AI');
+      return {
+        ok: true,
+        text: geminiRes.text,
+        source: 'GEMINI_AI',
+        modelUsed: geminiRes.modelUsed,
+        latencyMs: geminiRes.latencyMs,
+      };
+    }
+    if (geminiRes) llmProviderBreaker.recordFailure('GEMINI_AI');
   }
 
   // 2. Groq Cloud Free API (skipped temporarily for 15m if VPS IP is geo-blocked with HTTP 403)
-  if (isKeyValid(process.env.GROQ_API_KEY) && Date.now() >= groqGeoBlockedUntil) {
+  if (
+    isKeyValid(process.env.GROQ_API_KEY) &&
+    Date.now() >= groqGeoBlockedUntil &&
+    llmProviderBreaker.canAttempt('GROQ_AI') &&
+    hasBudget(1_500)
+  ) {
     const groqCandidates = Array.from(
       new Set([
         ...(process.env.GROQ_MODEL ? [process.env.GROQ_MODEL.trim()] : []),
@@ -175,13 +209,14 @@ export async function callFreeCloudLlmFallback(
               temperature: 0.2,
               ...(options?.jsonMode ? { response_format: { type: 'json_object' } } : {}),
             }),
-            signal: AbortSignal.timeout(timeoutMs),
+            signal: AbortSignal.timeout(providerTimeout(timeoutMs)),
           });
           if (res.ok) {
             const data = (await res.json()) as any;
             const text = String(data?.choices?.[0]?.message?.content || '').trim();
             if (text) {
               groqGeoBlockedUntil = 0;
+              llmProviderBreaker.recordSuccess('GROQ_AI');
               return {
                 ok: true,
                 text,
@@ -209,10 +244,11 @@ export async function callFreeCloudLlmFallback(
     if (allBasesGeoBlocked) {
       groqGeoBlockedUntil = Date.now() + 15 * 60_000;
     }
+    llmProviderBreaker.recordFailure('GROQ_AI');
   }
 
   // 3. OpenRouter Free Models API (multi-key round-robin pool with automatic 429 cooldown rotation)
-  if (openRouterPool.hasKeys()) {
+  if (openRouterPool.hasKeys() && llmProviderBreaker.canAttempt('OPENROUTER_AI') && hasBudget(1_500)) {
     const orModels = Array.from(
       new Set([
         ...(process.env.OPENROUTER_MODEL ? [process.env.OPENROUTER_MODEL.trim()] : []),
@@ -250,13 +286,14 @@ export async function callFreeCloudLlmFallback(
                 messages,
                 temperature: 0.2,
               }),
-              signal: AbortSignal.timeout(Math.max(timeoutMs, 18000)),
+              signal: AbortSignal.timeout(providerTimeout(Math.max(timeoutMs, 18000))),
             });
             if (res.ok) {
               const data = (await res.json()) as any;
               const text = extractOpenRouterReplyText(data);
               if (text) {
                 openRouterPool.markSuccess(slot.key);
+                llmProviderBreaker.recordSuccess('OPENROUTER_AI');
                 const resolvedModel = String(data?.model || orModel);
                 return {
                   ok: true,
@@ -293,6 +330,7 @@ export async function callFreeCloudLlmFallback(
         }
       }
     }
+    llmProviderBreaker.recordFailure('OPENROUTER_AI');
   }
 
   return null;
