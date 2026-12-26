@@ -24,6 +24,10 @@ export interface LedgerDecisionEvent {
   marketNewsScore?: number | null;
   /** Confidence floor in force at the moment of the decision. */
   confidenceFloor?: number | null;
+  /** Calibrated win probability (Platt-scaled confidence); equals confidence while uncalibrated. */
+  calibratedWinProb?: number | null;
+  /** Number of closed trades the calibration was fitted on (0 = identity fallback). */
+  calibrationSample?: number | null;
   /** True when the verdict passed every gate and a real order was attempted. */
   accepted?: boolean;
 }

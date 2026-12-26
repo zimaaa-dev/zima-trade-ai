@@ -19,6 +19,11 @@ import {
   adaptiveMinConfidence,
 } from './ai-trade-knowledge.ts';
 import { appendLedgerDecision } from './trade-ledger.ts';
+import {
+  calibratedWinProbability,
+  extractCalibrationSamples,
+  fitConfidenceCalibration,
+} from './confidence-calibration.ts';
 
 import {
   MarketEventKey,
@@ -2035,6 +2040,10 @@ export async function runBotEngineCycle() {
             CONDUCTOR_MIN_CONFIDENCE,
             adaptiveMinConfidence(knowledgeAtEntry.insights, CONDUCTOR_MIN_CONFIDENCE)
           );
+          // Confidence calibration: map the LLM's confidence scale to the observed win
+          // probability from own closed trades (identity while the sample is too small).
+          const calibration = fitConfidenceCalibration(extractCalibrationSamples(knowledgeAtEntry.cases));
+          const calibratedWinProb = verdict ? calibratedWinProbability(verdict.confidence, calibration) : null;
           // Journal every fresh verdict and paper-track the candidate with the bot's
           // SL/TP distances — this measures whether REJECTs avoid losers (see summary).
           if (verdict && !verdict.fromCache) {
@@ -2059,6 +2068,8 @@ export async function runBotEngineCycle() {
                 liveNewsForGate.bySymbol?.[targetSymbol]?.score ?? sameSymbolNews[0]?.sentimentScore ?? null,
               marketNewsScore: liveNewsForGate.marketNewsScore,
               confidenceFloor: knowledgeFloor,
+              calibratedWinProb,
+              calibrationSample: calibration?.sample ?? 0,
               accepted:
                 verdict.decision === 'APPROVE' && verdict.confidence >= knowledgeFloor,
             });
@@ -2151,8 +2162,8 @@ export async function runBotEngineCycle() {
             savePersistedState();
             return;
           }
-          // Size by conductor confidence: bare-minimum APPROVE risks half the budget.
-          const riskMult = confidenceRiskMultiplier(verdict!.confidence);
+          // Size by the calibrated win probability: bare-minimum risks half the budget.
+          const riskMult = confidenceRiskMultiplier(calibratedWinProb ?? verdict!.confidence);
           if (riskMult < 1) {
             botRiskPct = Number(Math.max(0.45, botRiskPct * riskMult).toFixed(2));
           }

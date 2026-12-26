@@ -11,6 +11,7 @@ import { PROD_NODE_URL, emitAppNotification } from '../lib/telegram-bot.ts';
 import { isKeyValid } from '../lib/telegram-defaults.ts';
 import { calculatePortfolioSummary, computeWorkingCapitalUsdt } from '../lib/wallet-math.ts';
 import { resetTradingStatistics } from '../lib/stats-reset.ts';
+import { buildTradingMetrics } from '../lib/trading-metrics.ts';
 
 import type * as ServerModule from '../../server.ts';
 
@@ -36,6 +37,19 @@ app.get(['/api/system/health', '/api/health'], (_req: Request, res: Response) =>
       status: 'DEGRADED',
       error: err?.message || 'Error generating system health',
     });
+  }
+});
+
+// Operator metrics from the append-only ledger (survives statistics resets) and
+// the AI trade knowledge base: decisions by confidence band, trade summary with
+// Wilson interval, profit factor, calibration model.
+app.get('/api/system/metrics', (_req: Request, res: Response) => {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  try {
+    res.json(buildTradingMetrics());
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Error building trading metrics' });
   }
 });
 
