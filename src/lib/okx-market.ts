@@ -95,6 +95,14 @@ const okxSwapInstCategoryBySymbol: Record<string, string> = {};
 export const okxInstrumentRegistry = createOkxInstrumentRegistry(DEFAULT_OKX_SWAP_INSTRUMENTS);
 let lastOkxInstrumentsFetchTs = 0;
 
+// Demo trading runs on a subset of the OKX catalog (e.g. HYPE-USDT-SWAP and
+// ZEC-USDT-SWAP exist live but not in demo: set-leverage answers 51001). The
+// instrument registry must therefore be built from the SAME environment the
+// orders go to.
+export function okxPublicRequestHeaders(isDemo: boolean): Record<string, string> {
+  return isDemo ? { ...BYBIT_PUBLIC_HEADERS, 'x-simulated-trading': '1' } : BYBIT_PUBLIC_HEADERS;
+}
+
 export async function refreshOkxSwapInstrumentsCache(force = false): Promise<boolean> {
   const now = Date.now();
   if (!force && okxInstrumentRegistry.lastRefreshOk && now - lastOkxInstrumentsFetchTs < 5 * 60 * 1000) {
@@ -102,7 +110,11 @@ export async function refreshOkxSwapInstrumentsCache(force = false): Promise<boo
   }
   lastOkxInstrumentsFetchTs = now;
   try {
-    const { ok, data } = await fetchOkxPublicJson('/api/v5/public/instruments?instType=SWAP', 5000);
+    const { ok, data } = await fetchOkxPublicJson(
+      '/api/v5/public/instruments?instType=SWAP',
+      5000,
+      okxPublicRequestHeaders(systemState.okxDemoTrading !== false)
+    );
     if (ok && Array.isArray(data?.data)) {
       const verifiedCount = ingestOkxSwapCatalogRows(okxInstrumentRegistry, data.data, now);
       for (const row of data.data) {
@@ -233,12 +245,16 @@ export function fromOkxSwapInstId(instId: string): string {
   return String(instId || '').replace(/[^A-Z0-9]/g, '');
 }
 
-export async function fetchOkxPublicJson(pathAndQuery: string, timeoutMs = 4500): Promise<{ ok: boolean; data: any; rttMs: number }> {
+export async function fetchOkxPublicJson(
+  pathAndQuery: string,
+  timeoutMs = 4500,
+  extraHeaders?: Record<string, string>
+): Promise<{ ok: boolean; data: any; rttMs: number }> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const t0 = Date.now();
       const res = await fetch(`${OKX_PRIMARY_API_BASE}${pathAndQuery}`, {
-        headers: BYBIT_PUBLIC_HEADERS,
+        headers: extraHeaders ? { ...BYBIT_PUBLIC_HEADERS, ...extraHeaders } : BYBIT_PUBLIC_HEADERS,
         signal: AbortSignal.timeout(timeoutMs),
       });
       const rttMs = Date.now() - t0;

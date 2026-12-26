@@ -94,6 +94,12 @@ export function ingestOkxSwapCatalogRows(
   }
 
   if (verifiedCount > 0) {
+    // The caller hands us the FULL SWAP catalog, so an entry that was not in this
+    // response is no longer tradeable in the current environment (e.g. live-only
+    // symbols after switching to demo) and must not stay "fresh".
+    for (const sym of Object.keys(state.entries)) {
+      if (state.entries[sym].fetchedAt !== nowTs) delete state.entries[sym];
+    }
     state.lastRefreshedAt = nowTs;
     state.lastRefreshOk = true;
     state.lastError = null;
