@@ -48,6 +48,7 @@ export interface ConductorMarketContextInput {
   policyAdvisories?: string[]; // deterministic policy vetoes demoted to advice for the conductor
   orderFlowAdvisories?: string[]; // public flow slices (liquidations/taker flow/OI/smartmoney), advisory only
   kronosAdvisory?: string | null; // Kronos K-line model forecast line (sidecar), advisory only
+  macroAdvisory?: string | null; // macro backdrop (Fear&Greed, DXY, VIX, S&P500), advisory only
   marketNewsScore?: number | null;
   /** Compact summary of similar past real trades (AI trade knowledge base). */
   knowledgeBlock?: string | null;
@@ -124,6 +125,9 @@ export function buildConductorDecisionPrompt(input: {
     m.kronosAdvisory
       ? `ПРОГНОЗ KRONOS (модель, обученная на свечах; справочно): ${m.kronosAdvisory}`
       : 'прогноза Kronos по кандидату нет',
+    m.macroAdvisory
+      ? `МАКРО-ФОН (справочно, общерыночный контекст): ${m.macroAdvisory}`
+      : 'макро-фон недоступен',
     `открыто позиций: ${m.openPositionsCount} (лимит ${m.maxConcurrentPositions ?? '?'})`,
     `новостной скор рынка=${m.marketNewsScore ?? '?'}`,
     '',

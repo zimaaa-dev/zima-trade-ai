@@ -82,6 +82,7 @@ import {
   runConductorEntryVerdict,
   setLastSyncedMarketEvent,
 } from './conductor-runtime.ts';
+import { getMacroBackdropAdvisory } from './macro-backdrop.ts';
 import {
   calculateRiskFirewallOrderSize,
   checkMarketGuards,
@@ -2021,6 +2022,7 @@ export async function runBotEngineCycle() {
               policyAdvisories: (bestCandidate as any).policyAdvisory ? [String((bestCandidate as any).policyAdvisory)] : [],
               orderFlowAdvisories,
               kronosAdvisory: formatKronosAdvisory(kronosForecast),
+              macroAdvisory: getMacroBackdropAdvisory(),
               marketNewsScore: liveNewsForGate.marketNewsScore,
               strongestNews: [...sameSymbolNews, ...otherNews].slice(0, 8),
               knowledgeBlock: (() => {
