@@ -96,6 +96,33 @@ export function appendLedgerTrade(input: LedgerTradeEvent, dir: string = tradeLe
 }
 
 /** Reads ledger entries (all files in the directory, oldest first). Skips malformed lines. */
+// A repeated fresh APPROVE verdict for the same candidate (the order never opened:
+// slots full, exchange rejection, order error) must not inflate the "accepted"
+// counter in metrics. One accepted episode per symbol+side per window, in memory.
+const acceptedEpisodeTs = new Map<string, number>();
+
+export function noteAcceptedEpisode(
+  symbol: string,
+  side: string,
+  nowMs: number,
+  windowMs: number
+): boolean {
+  const key = `${String(symbol || '').toUpperCase()}:${String(side || '').toUpperCase()}`;
+  const last = acceptedEpisodeTs.get(key);
+  if (last !== undefined && nowMs - last < windowMs) return false;
+  if (acceptedEpisodeTs.size > 500) {
+    for (const [k, t] of acceptedEpisodeTs) {
+      if (nowMs - t >= windowMs) acceptedEpisodeTs.delete(k);
+    }
+  }
+  acceptedEpisodeTs.set(key, nowMs);
+  return true;
+}
+
+export function resetAcceptedEpisodes(): void {
+  acceptedEpisodeTs.clear();
+}
+
 export function readLedgerEntries(dir: string = tradeLedgerDir()): LedgerEntry[] {
   const out: LedgerEntry[] = [];
   try {

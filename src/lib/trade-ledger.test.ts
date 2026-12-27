@@ -7,7 +7,9 @@ import {
   appendLedgerDecision,
   appendLedgerTrade,
   ledgerFilePath,
+  noteAcceptedEpisode,
   readLedgerEntries,
+  resetAcceptedEpisodes,
 } from './trade-ledger';
 
 function tmpDir(): string {
@@ -93,4 +95,19 @@ test('ledger: survives missing directory, malformed lines and writes into separa
     ),
     false
   );
+});
+
+test('accepted episodes: repeats for the same symbol+side inside the window are not counted twice', () => {
+  resetAcceptedEpisodes();
+  const t0 = 1_760_000_000_000;
+  const win = 10 * 60_000;
+  assert.equal(noteAcceptedEpisode('BCHUSDT', 'LONG', t0, win), true);
+  assert.equal(noteAcceptedEpisode('BCHUSDT', 'LONG', t0 + 60_000, win), false);
+  assert.equal(noteAcceptedEpisode('BCHUSDT', 'SHORT', t0 + 60_000, win), true);
+  assert.equal(noteAcceptedEpisode('ETHUSDT', 'LONG', t0 + 60_000, win), true);
+  // After the window expires the same candidate counts as a new episode.
+  assert.equal(noteAcceptedEpisode('BCHUSDT', 'LONG', t0 + win, win), true);
+  // Many fresh keys are fine; the most recent one is still deduped.
+  for (let i = 0; i < 520; i++) noteAcceptedEpisode('S' + i + 'USDT', 'LONG', t0 + 2 * win, win);
+  assert.equal(noteAcceptedEpisode('S519USDT', 'LONG', t0 + 2 * win + 1000, win), false);
 });

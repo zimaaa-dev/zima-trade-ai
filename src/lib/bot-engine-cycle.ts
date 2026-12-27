@@ -18,7 +18,7 @@ import {
   loadLatestArchivedStatsSnapshot,
   adaptiveMinConfidence,
 } from './ai-trade-knowledge.ts';
-import { appendLedgerDecision } from './trade-ledger.ts';
+import { appendLedgerDecision, noteAcceptedEpisode } from './trade-ledger.ts';
 import {
   calibratedWinProbability,
   extractCalibrationSamples,
@@ -2094,7 +2094,14 @@ export async function runBotEngineCycle() {
               calibratedWinProb,
               calibrationSample: calibration?.sample ?? 0,
               accepted:
-                verdict.decision === 'APPROVE' && verdict.confidence >= knowledgeFloor,
+                verdict.decision === 'APPROVE' &&
+                verdict.confidence >= knowledgeFloor &&
+                noteAcceptedEpisode(
+                  targetSymbol,
+                  side,
+                  Date.now(),
+                  envPositiveNumber('ZIMA_JOURNAL_DEDUP_MIN', 10) * 60_000
+                ),
             });
             // Dedup: at most one entry per symbol+side+decision per window (10 min) keeps stats
             // clean; override: ZIMA_JOURNAL_DEDUP_MIN. The decision is part of the key: a REJECT
