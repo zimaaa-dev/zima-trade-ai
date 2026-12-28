@@ -644,8 +644,9 @@ app.use('/api', (req, res, next) => {
   const fullPath = `/api${req.path}`;
   if (PUBLIC_API_PATHS.has(fullPath) || req.method === 'OPTIONS') return next();
   if (typeof authState !== 'undefined' && authState && authState.requireAuth === false) return next();
-  const sessionToken = req.headers['x-zima-session'];
-  if (typeof sessionToken === 'string' && verifySessionToken(sessionToken)) return next();
+  // Accepts the session header, Bearer token or the HttpOnly zima_session cookie.
+  const sessionToken = extractAuthToken(req);
+  if (sessionToken && verifySessionToken(sessionToken)) return next();
   const serviceHeader = req.headers['x-zima-service'];
   // Service secret is only honored from the local process/tunnel socket, and compared in constant time.
   if (
