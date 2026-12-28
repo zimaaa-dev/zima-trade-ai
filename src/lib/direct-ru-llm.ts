@@ -1,3 +1,4 @@
+import fs from 'fs';
 import https from 'node:https';
 import crypto from 'node:crypto';
 
@@ -106,8 +107,23 @@ export class GigaChatTokenCache {
 export const gigaChatTokenCache = new GigaChatTokenCache();
 
 // Scoped strictly to GigaChat API endpoints (api.giga.chat, *.devices.sberbank.ru) which use Russian Ministry of Digital Development Root CA
+// that the OS trust store does not ship. Set GIGACHAT_CA_CERT_PATH to the Russian Trusted Root CA PEM to enable full TLS verification;
+// without it the certificate chain cannot be validated (legacy behavior) and a warning is logged once.
+const gigaCaPath = (process.env.GIGACHAT_CA_CERT_PATH || '').trim();
+let gigaCaPem: Buffer | undefined;
+if (gigaCaPath) {
+  try {
+    gigaCaPem = fs.readFileSync(gigaCaPath);
+  } catch (err: any) {
+    console.warn(`[GIGACHAT TLS] Не удалось прочитать GIGACHAT_CA_CERT_PATH=${gigaCaPath}: ${err?.message || err}`);
+  }
+}
+if (!gigaCaPem) {
+  console.warn('[GIGACHAT TLS] Корневой сертификат Минцифры не задан (GIGACHAT_CA_CERT_PATH): проверка TLS для GigaChat отключена');
+}
 const sberHttpsAgent = new https.Agent({
-  rejectUnauthorized: false,
+  rejectUnauthorized: Boolean(gigaCaPem),
+  ca: gigaCaPem,
   keepAlive: true,
 });
 
