@@ -297,7 +297,7 @@ npm install
 \`\`\`bash
 BYBIT_API_KEY=ваш_bybit_api_key
 BYBIT_API_SECRET=ваш_bybit_api_secret
-TELEGRAM_BOT_TOKEN=8544926593:AAFFZ_d92K08eFhQyC_BfPzD_b5J9fLg
+TELEGRAM_BOT_TOKEN=123456789:AA_пример_замените_на_свой_токен
 TELEGRAM_CHAT_ID=ваш_chat_id
 GEMINI_API_KEY=ваш_ключ_gemini
 PORT=3000
