@@ -217,12 +217,25 @@ function addThrottledRiskGuardLog(
 
 let tournamentScanCursor = 0;
 
-// Hourly scan universe: top-N symbols by turnover frozen for 1h. Concentrates
+// Hourly scan universe: top-N symbols by turnover frozen for a window. Concentrates
 // scans on liquid names, lets verdict cache hit, cuts LLM spend ~10x.
 // BTC/ETH always included as benchmarks; strong TG signals still break in.
-const HOURLY_UNIVERSE_SIZE = 15;
-const HOURLY_UNIVERSE_TTL_MS = 60 * 60 * 1000;
+const HOURLY_UNIVERSE_SIZE = 25;
+const HOURLY_UNIVERSE_TTL_MS = 30 * 60 * 1000;
 export let hourlyUniverse: { symbols: string[]; expiresAt: number } | null = null;
+
+/** Top-N candidates by 24h turnover, plus BTC/ETH benchmarks when available. */
+export function selectHourlyUniverseSymbols(
+  candidates: string[],
+  turnoverOf: (symbol: string) => number,
+  size: number = HOURLY_UNIVERSE_SIZE
+): string[] {
+  const top = [...candidates].sort((a, b) => turnoverOf(b) - turnoverOf(a)).slice(0, size);
+  for (const anchor of ['BTCUSDT', 'ETHUSDT']) {
+    if (candidates.includes(anchor) && !top.includes(anchor)) top.push(anchor);
+  }
+  return top;
+}
 
 // Strict Institutional Top-20 Crypto Majors Whitelist (Passivbot / Freqtrade NFI Standard)
 let lastMacroGuardLogTs = 0;
@@ -1207,17 +1220,12 @@ export async function runBotEngineCycle() {
           return;
         }
 
-        // Hourly universe snapshot: freeze top-N by turnover for 1h (BTC/ETH always
-        // in). Batch scans walk only this pool; strong TG signals still break in below.
+        // Hourly universe snapshot: freeze top-N by turnover for the window (BTC/ETH
+        // always in). Batch scans walk only this pool; strong TG signals still break in below.
         if (!hourlyUniverse || nowCycleTs >= hourlyUniverse.expiresAt) {
           const turnoverOf = (s: string) =>
             Number(systemState.screenerSymbols.find((m: any) => m.symbol === s)?.turnover24h) || 0;
-          const top = [...availableCandidates]
-            .sort((a, b) => turnoverOf(b) - turnoverOf(a))
-            .slice(0, HOURLY_UNIVERSE_SIZE);
-          for (const anchor of ['BTCUSDT', 'ETHUSDT']) {
-            if (availableCandidates.includes(anchor) && !top.includes(anchor)) top.push(anchor);
-          }
+          const top = selectHourlyUniverseSymbols(availableCandidates, turnoverOf);
           hourlyUniverse = { symbols: top, expiresAt: nowCycleTs + HOURLY_UNIVERSE_TTL_MS };
         }
         const scanUniverse = availableCandidates.filter((s) => hourlyUniverse!.symbols.includes(s));
@@ -1246,8 +1254,9 @@ export async function runBotEngineCycle() {
         // Fail-open: an empty filtered pool must never feed undefined into the batch.
         const tradableBatchPool = filteredBatchPool.length > 0 ? filteredBatchPool : batchPool;
 
-        // Single-scan market batch shared across all active strategies: the whole
-        // current universe (15 symbols) so every cycle can consider every candidate.
+        // Single-scan market batch shared across all active strategies: 15 symbols per
+        // cycle; the cursor below advances 5 per cycle, so the whole 25-symbol universe
+        // is covered within ~30 s while exchange calls per cycle stay unchanged.
         const BATCH_SCAN_SIZE = 15;
         const batchSet = new Set<string>();
         const tgSignalSymbols = systemState.parsedNewsFeed
