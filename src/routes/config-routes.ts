@@ -126,7 +126,7 @@ app.get('/api/config/status', (_req: Request, res: Response) => {
       },
       zhipuKey: {
         name: 'ZHIPU_API_KEY',
-        purpose: 'Zhipu AI / Z.AI GLM-4-Flash (бесплатно · работает напрямую из РФ без прокси)',
+        purpose: 'Zhipu AI / Z.AI GLM-4.5-Flash (бесплатно · работает напрямую из РФ без прокси)',
         configured: isKeyValid(process.env.ZHIPU_API_KEY),
         source: isKeyValid(process.env.ZHIPU_API_KEY)
           ? `Сохранено в .env (****${String(process.env.ZHIPU_API_KEY).slice(-4)})`
@@ -841,7 +841,8 @@ app.get('/api/config/test-connection', async (req: Request, res: Response) => {
     const probe = await callZhipuCompletion(key, 'Reply with OK', {
       model: process.env.ZHIPU_MODEL,
       explicitBase: process.env.ZHIPU_API_BASE,
-      timeoutMs: 14000,
+      // Free glm-4.5-flash is queue-bound: 2–23 s observed, so give the probe a single attempt's worth of room.
+      timeoutMs: 30000,
       maxTokens: 32,
     });
     if (probe.ok) {

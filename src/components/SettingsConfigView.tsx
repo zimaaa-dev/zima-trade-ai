@@ -953,10 +953,10 @@ export const SettingsConfigView: React.FC = () => {
                 </td>
               </tr>
 
-              {/* Zhipu AI / Z.AI GLM-4-Flash (Direct RU, free forever) */}
+              {/* Zhipu AI / Z.AI GLM-4.5-Flash (Direct RU, free forever) */}
               <tr className="hover:bg-slate-800/30">
                 <td className="py-3 px-3">
-                  <div className="font-bold text-white">ZHIPU_API_KEY (GLM-4-Flash)</div>
+                  <div className="font-bold text-white">ZHIPU_API_KEY (GLM-4.5-Flash)</div>
                   <span className="text-[10px] text-sky-400">open.bigmodel.cn / z.ai · бесплатно · без прокси</span>
                 </td>
                 <td className="py-3 px-3 text-slate-300 text-[11px]">
@@ -1354,7 +1354,7 @@ export const SettingsConfigView: React.FC = () => {
 
             <div>
               <label className="block text-sky-300 font-bold mb-1.5">
-                ZHIPU_API_KEY (GLM-4-Flash · бесплатно · работает из РФ без прокси)
+                ZHIPU_API_KEY (GLM-4.5-Flash · бесплатно · работает из РФ без прокси)
               </label>
               <input
                 name="zhipuKey"

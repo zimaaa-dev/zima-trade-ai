@@ -6,6 +6,7 @@ import {
   GigaChatTokenCache,
   GIGACHAT_CHAT_BASES,
   GIGACHAT_MODELS,
+  callZhipuCompletion,
   resolveZhipuBases,
   ZHIPU_FREE_MODELS,
 } from './direct-ru-llm';
@@ -45,7 +46,39 @@ test('buildGigaChatOAuthHeaders and resolveZhipuBases produce valid headers and 
   const bases = resolveZhipuBases('https://api.z.ai/api/paas/v4/');
   assert.equal(bases[0], 'https://api.z.ai/api/paas/v4');
   assert.ok(bases.includes('https://open.bigmodel.cn/api/paas/v4'));
-  assert.ok(ZHIPU_FREE_MODELS.includes('glm-4-flash'));
+  assert.ok(ZHIPU_FREE_MODELS.includes('glm-4.5-flash'));
+  // These two codes answer 1211 Unknown Model on Zhipu since the GLM-5 era (checked 28.12.2026).
+  assert.ok(!ZHIPU_FREE_MODELS.includes('glm-4-flash' as any));
+  assert.ok(!ZHIPU_FREE_MODELS.includes('glm-4-flash-250414' as any));
+});
+
+test('callZhipuCompletion sends glm-4.5-flash with thinking disabled and returns the content', async () => {
+  const realFetch = globalThis.fetch;
+  let seenUrl = '';
+  let seen: any = null;
+  globalThis.fetch = (async (input: any, init: any) => {
+    seenUrl = String(input);
+    seen = JSON.parse(String(init?.body || '{}'));
+    return new Response(
+      JSON.stringify({
+        model: 'glm-4.5-flash',
+        choices: [{ message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+  try {
+    const result = await callZhipuCompletion('test-key-123456', 'Reply with OK', { timeoutMs: 5000, maxTokens: 32 });
+    assert.equal(result.ok, true);
+    assert.equal(result.text, 'OK');
+    assert.equal(result.baseUsed, 'https://open.bigmodel.cn/api/paas/v4');
+    assert.equal(seenUrl, 'https://open.bigmodel.cn/api/paas/v4/chat/completions');
+    assert.equal(seen.model, 'glm-4.5-flash');
+    assert.deepEqual(seen.thinking, { type: 'disabled' });
+    assert.equal(seen.max_tokens, 32);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test('GigaChat chat API targets api.giga.chat first and keeps the legacy host as fallback', () => {

@@ -120,7 +120,7 @@ export async function callFreeCloudLlmFallback(
     llmProviderBreaker.recordFailure('GIGACHAT_AI');
   }
 
-  // 0b. Zhipu AI / Z.AI GLM-4-Flash (free tier, non-Cloudflare China/Alibaba servers, works directly from RU VPS)
+  // 0b. Zhipu AI / Z.AI GLM-4.5-Flash (free tier, non-Cloudflare China/Alibaba servers, works directly from RU VPS)
   if (
     isKeyValid(process.env.ZHIPU_API_KEY) &&
     llmProviderBreaker.canAttempt('ZHIPU_AI') &&

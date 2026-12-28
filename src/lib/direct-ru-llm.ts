@@ -16,9 +16,9 @@ export const GIGACHAT_SCOPES = [
 ] as const;
 
 export const ZHIPU_FREE_MODELS = [
+  // Only glm-4.5-flash is free now: glm-4-flash and glm-4-flash-250414 answer 1211 Unknown Model,
+  // every other model on GET /models needs a paid balance (1113).
   'glm-4.5-flash',
-  'glm-4-flash',
-  'glm-4-flash-250414',
 ] as const;
 
 export const ZHIPU_BASES = [
@@ -342,6 +342,9 @@ export async function callZhipuCompletion(
             model,
             messages,
             temperature: 0.2,
+            // glm-4.5-flash is a reasoning model: without this it spends the whole max_tokens on reasoning_content
+            // and returns an empty content (finish_reason=length), which broke the 32-token connection probe.
+            thinking: { type: 'disabled' },
             ...(options?.maxTokens ? { max_tokens: options.maxTokens } : {}),
           }),
           signal: AbortSignal.timeout(timeoutMs),
@@ -358,6 +361,9 @@ export async function callZhipuCompletion(
               latencyMs: Date.now() - startedAt,
             };
           }
+          const finish = data?.choices?.[0]?.finish_reason;
+          lastErr = `HTTP ${resp.status}: пустой ответ${finish ? ` (finish_reason=${finish})` : ''}`;
+          continue;
         }
         const errBody = await resp.text().catch(() => '');
         lastErr = `HTTP ${resp.status}${errBody ? `: ${errBody.slice(0, 120)}` : ''}`;
