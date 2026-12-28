@@ -1,4 +1,5 @@
-// Curated free RSS/Atom news feeds (public, keyless, probe-verified reachable).
+// Curated free RSS/Atom news feeds (public, keyless, verified reachable with
+// Node fetch from the production server — curl-only sources were dropped).
 // They live in systemState.channels with sourceType 'RSS' like the two seeded
 // feeds, but are scanned by the dedicated 10-minute RSS poller
 // (scanActiveRssFeeds in server.ts) instead of the 20-second Telegram loop:
@@ -15,19 +16,22 @@ export interface RssFeedSpec {
   winRateShadow: number;
   profitFactor: number;
   maxDrawdownPct: number;
+  /** Retired URLs this feed replaced; existing channel rows are updated in place. */
+  legacyUrls?: string[];
 }
 
 export const RSS_FEED_CATALOG: RssFeedSpec[] = [
   {
     channelId: 1008,
-    title: 'CoinDesk News RSS',
-    url: 'https://www.coindesk.com/arc/outboundfeeds/rss/',
-    category: 'Свежие мировые криптоновости (RSS)',
-    influenceWeight: 0.78,
-    trustScore: 90.0,
-    winRateShadow: 0.68,
-    profitFactor: 1.82,
-    maxDrawdownPct: 3.6,
+    title: 'The Defiant RSS',
+    url: 'https://thedefiant.io/feed',
+    category: 'DeFi и криптоиндустрия (RSS)',
+    influenceWeight: 0.74,
+    trustScore: 86.0,
+    winRateShadow: 0.65,
+    profitFactor: 1.74,
+    maxDrawdownPct: 3.9,
+    legacyUrls: ['https://www.coindesk.com/arc/outboundfeeds/rss/'],
   },
   {
     channelId: 1009,
@@ -97,25 +101,27 @@ export const RSS_FEED_CATALOG: RssFeedSpec[] = [
   },
   {
     channelId: 1015,
-    title: 'CFTC Press Releases RSS',
-    url: 'https://www.cftc.gov/RSS/RSSGP/rssgp.xml',
-    category: 'Деривативы и товарные рынки, регулирование (RSS)',
+    title: 'Bank of England News RSS',
+    url: 'https://www.bankofengland.co.uk/rss/news',
+    category: 'Макроэкономика и регулирование Великобритании (RSS)',
     influenceWeight: 0.84,
     trustScore: 94.0,
     winRateShadow: 0.69,
     profitFactor: 1.86,
     maxDrawdownPct: 3.2,
+    legacyUrls: ['https://www.cftc.gov/RSS/RSSGP/rssgp.xml'],
   },
   {
     channelId: 1016,
-    title: 'European Commission Press RSS',
-    url: 'https://ec.europa.eu/commission/presscorner/api/rss?language=en',
-    category: 'Регулирование ЕС (RSS)',
+    title: 'DLNews RSS',
+    url: 'https://www.dlnews.com/arc/outboundfeeds/rss/',
+    category: 'Криптоновости и регулирование ЕС (RSS)',
     influenceWeight: 0.78,
-    trustScore: 92.0,
+    trustScore: 88.0,
     winRateShadow: 0.67,
     profitFactor: 1.8,
     maxDrawdownPct: 3.5,
+    legacyUrls: ['https://ec.europa.eu/commission/presscorner/api/rss?language=en'],
   },
   {
     channelId: 1017,
@@ -141,14 +147,15 @@ export const RSS_FEED_CATALOG: RssFeedSpec[] = [
   },
   {
     channelId: 1019,
-    title: 'SlowMist (Medium) RSS',
-    url: 'https://slowmist.medium.com/feed',
-    category: 'Взломы и уязвимости (RSS)',
-    influenceWeight: 0.78,
-    trustScore: 86.0,
-    winRateShadow: 0.66,
-    profitFactor: 1.76,
-    maxDrawdownPct: 3.8,
+    title: 'Bitcoin Magazine RSS',
+    url: 'https://bitcoinmagazine.com/feed',
+    category: 'Биткоин, майнинг, индустрия (RSS)',
+    influenceWeight: 0.72,
+    trustScore: 84.0,
+    winRateShadow: 0.64,
+    profitFactor: 1.7,
+    maxDrawdownPct: 4.0,
+    legacyUrls: ['https://slowmist.medium.com/feed'],
   },
 ];
 
@@ -189,7 +196,8 @@ export interface RssCacheEntry {
   lastModified?: string;
 }
 
-const RSS_USER_AGENT = 'Mozilla/5.0 (compatible; ZimaTradeAI-RSS/2.6)';
+const RSS_USER_AGENT =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const RSS_ACCEPT = 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9';
 
 /**

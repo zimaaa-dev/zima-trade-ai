@@ -191,6 +191,7 @@ export interface AppSystemState {
   aiConductorHistory?: AiConductorDecision[];
   rssDefaultsSeeded?: boolean;
   rssFeedsV2Seeded?: boolean;
+  rssFeedsV3Seeded?: boolean;
   recalibrationCutoffTs?: number;
   lastBootCommitHash?: string;
   policyStats?: PolicyEvaluationStats;
@@ -339,6 +340,7 @@ export const systemState: AppSystemState = {
   lastAiConductorRunAt: 0,
   rssDefaultsSeeded: true,
   rssFeedsV2Seeded: true,
+  rssFeedsV3Seeded: true,
   recalibrationCutoffTs: Date.UTC(2026, 10, 24, 13, 30, 0),
   policyStats: {
     totalChecks: 0,
@@ -620,6 +622,7 @@ function buildPersistPayload() {
     aiConductorHistory: (systemState.aiConductorHistory || []).slice(0, 24),
     rssDefaultsSeeded: Boolean(systemState.rssDefaultsSeeded),
     rssFeedsV2Seeded: Boolean(systemState.rssFeedsV2Seeded),
+    rssFeedsV3Seeded: Boolean(systemState.rssFeedsV3Seeded),
     recalibrationCutoffTs: systemState.recalibrationCutoffTs || Date.UTC(2026, 10, 24, 13, 30, 0),
     lastBootCommitHash: systemState.lastBootCommitHash || '',
     policyStats: systemState.policyStats,
@@ -1122,20 +1125,43 @@ export function loadPersistedState(): void {
             }
           }
         }
-        if (!parsed.rssDefaultsSeeded || !(parsed as any).rssFeedsV2Seeded) {
-          // Seed every curated free RSS feed that is not configured yet (by URL);
-          // already-enabled/disabled feeds the operator kept are left untouched.
-          const existingUrls = new Set(
-            filteredChannels.map((c: any) => String(c.username || '').trim().toLowerCase())
-          );
+        if (
+          !parsed.rssDefaultsSeeded ||
+          !(parsed as any).rssFeedsV2Seeded ||
+          !(parsed as any).rssFeedsV3Seeded
+        ) {
+          // Seed every curated free RSS feed that is not configured yet. A channel
+          // still pointing at a retired URL of a catalog feed (a source that began
+          // answering 403/429 to this server) is moved to the new URL in place, so
+          // its id, toggle and stats survive. Operator-edited channels are untouched.
           for (const feed of RSS_FEED_CATALOG) {
-            if (!existingUrls.has(feed.url.toLowerCase())) {
-              filteredChannels.push(buildRssChannel(feed, Date.now()));
+            const target = feed.url.toLowerCase();
+            const legacy = new Set((feed.legacyUrls || []).map((u) => u.toLowerCase()));
+            const hasTarget = filteredChannels.some(
+              (c: any) => String(c.username || '').trim().toLowerCase() === target
+            );
+            if (hasTarget) continue;
+            const old = legacy.size
+              ? filteredChannels.find((c: any) =>
+                  legacy.has(String(c.username || '').trim().toLowerCase())
+                )
+              : undefined;
+            if (old) {
+              const fresh = buildRssChannel(feed, Date.now());
+              Object.assign(old, fresh, {
+                channelId: old.channelId ?? fresh.channelId,
+                isEnabled: old.isEnabled !== false,
+                status: old.status === 'BANNED' ? 'BANNED' : 'APPROVED',
+                totalSignals: old.totalSignals || 0,
+              });
+              continue;
             }
+            filteredChannels.push(buildRssChannel(feed, Date.now()));
           }
         }
         systemState.rssDefaultsSeeded = true;
         systemState.rssFeedsV2Seeded = true;
+        systemState.rssFeedsV3Seeded = true;
         systemState.channels = filteredChannels;
       }
       if (Array.isArray(parsed.parsedNewsFeed) && parsed.parsedNewsFeed.length > 0) {

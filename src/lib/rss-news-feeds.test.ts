@@ -40,7 +40,7 @@ test('rss fetch cache: sends validators, keeps them on 304, replaces them on 200
   const h0 = cache.headers(url);
   assert.equal(h0['If-None-Match'], undefined);
   assert.equal(h0['If-Modified-Since'], undefined);
-  assert.ok(String(h0['User-Agent']).includes('ZimaTradeAI'));
+  assert.ok(String(h0['User-Agent']).startsWith('Mozilla/5.0'));
 
   const mk = (status: number, h: Record<string, string>) => ({
     status,
@@ -75,4 +75,14 @@ test('rss byte cap: announced size above 400 KB is skipped, missing/odd size is 
   assert.equal(rssContentTooLarge(null), false);
   assert.equal(rssContentTooLarge(''), false);
   assert.equal(rssContentTooLarge('chunked'), false);
+});
+
+test('rss catalog: replaced feeds carry their retired URL so existing channels migrate in place', () => {
+  const catalogUrls = new Set(RSS_FEED_CATALOG.map((f) => f.url.toLowerCase()));
+  const legacy = RSS_FEED_CATALOG.flatMap((f) => f.legacyUrls || []);
+  assert.equal(legacy.length, 4);
+  for (const u of legacy) {
+    assert.ok(!catalogUrls.has(u.toLowerCase()), `retired url still in catalog: ${u}`);
+    assert.ok(!u.includes('glassnode'), 'Glassnode 403s on Node fetch and must not come back');
+  }
 });
