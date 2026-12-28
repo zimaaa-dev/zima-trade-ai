@@ -141,7 +141,12 @@ app.post('/api/updates/github/rollback', async (req: Request, res: Response) => 
   const cwd = process.cwd();
   try {
     const sanitized = commitHash.replace(/[^a-zA-Z0-9_-]/g, '');
-    const checkoutRes = await execPromise(`git checkout ${sanitized}`, { cwd, timeout: 15000 });
+    // Only hex commit refs; passed as an argv element (execFile), never through a shell.
+    if (!/^[0-9a-fA-F]{7,40}$/.test(sanitized)) {
+      res.status(400).json({ error: 'Хэш коммита должен содержать 7–40 hex-символов' });
+      return;
+    }
+    const checkoutRes = await execFilePromise('git', ['checkout', sanitized], { cwd, timeout: 15000 });
     const newStatus = await getLiveGitStatus(false);
     setCurrentSystemVersion(`git-${newStatus.currentCommit.hash}`);
     res.json({
