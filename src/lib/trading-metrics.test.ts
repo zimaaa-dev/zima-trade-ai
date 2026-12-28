@@ -61,13 +61,28 @@ test('metrics: trade summary, profit factor, per-bot and per-exit breakdown', ()
 });
 
 test('metrics: knowledge counts and calibration appear once enough cases exist', () => {
-  const cases = Array.from({ length: 60 }, (_, i) =>
-    ({ confidence: i % 2 ? 0.9 : 0.7, outcome: i % 5 ? 'WIN' : 'LOSS' }) as any
-  );
+  // Miscalibrated, fold-mixed fixture: 0.9 wins in 60% of cases, 0.7 in 30%
+  // (the (i * 37) % 100 pattern is not aligned with the calibration CV folds).
+  const cases = Array.from({ length: 60 }, (_, i) => {
+    const confidence = i % 2 ? 0.9 : 0.7;
+    const winRate = confidence === 0.9 ? 0.6 : 0.3;
+    return { confidence, outcome: (i * 37) % 100 < winRate * 100 ? 'WIN' : 'LOSS' } as any;
+  });
   const m = buildTradingMetrics({ ledgerDir: tmpDir(), cases, insights: [] });
+  const wins = cases.filter((c) => c.outcome === 'WIN').length;
   assert.equal(m.knowledge.cases, 60);
-  assert.equal(m.knowledge.wins, 48);
-  assert.equal(m.knowledge.losses, 12);
+  assert.equal(m.knowledge.wins, wins);
+  assert.equal(m.knowledge.losses, 60 - wins);
   assert.ok(m.calibration);
   assert.equal(m.calibration!.sample, 60);
+});
+
+test('metrics: counterfactual stats are included from labels', () => {
+  const labels = [
+    { id: 'x', ts: 1, symbol: 'A', side: 'LONG', confidence: 0.7, slDistancePct: 0.5, tpDistancePct: 1, entryPrice: 100, outcome: 'TP_FIRST', barsObserved: 2, evaluatedAt: 1 },
+  ] as any[];
+  const m = buildTradingMetrics({ ledgerDir: tmpDir(), cases: [], insights: [], counterfactualLabels: labels });
+  assert.equal(m.counterfactual.evaluated, 1);
+  assert.equal(m.counterfactual.tpFirst, 1);
+  assert.equal(m.counterfactual.missedWinRatePct, 100);
 });

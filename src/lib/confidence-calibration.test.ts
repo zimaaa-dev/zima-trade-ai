@@ -51,3 +51,26 @@ test('calibration: overconfident model is corrected and improves on raw confiden
   assert.ok(pLow < 0.5 && pHigh > pLow, 'ordering preserved, low band below a coin flip');
   assert.ok(pHigh > 0.4 && pHigh < 0.8);
 });
+
+test('calibration: 30 miscalibrated samples are enough when the fit wins out-of-sample', () => {
+  const samples: CalibrationSample[] = [];
+  for (let i = 0; i < 15; i++) samples.push({ confidence: 0.9, win: i < 9 });
+  for (let i = 0; i < 15; i++) samples.push({ confidence: 0.6, win: i < 3 });
+  const model = fitConfidenceCalibration(samples);
+  assert.ok(model, 'model expected at the 30-sample minimum');
+  assert.equal(model!.sample, 30);
+  assert.ok(model!.cvLogLossAfter < model!.cvLogLossBefore, 'accepted only on held-out improvement');
+  assert.ok(model!.cvLogLossAfter > model!.logLossAfter, 'held-out loss is the honest, higher number');
+  assert.ok(calibratedWinProbability(0.9, model) < 0.9);
+});
+
+test('calibration: perfectly calibrated confidence is left alone (no model)', () => {
+  // 60% wins at confidence 0.6 and 80% at 0.8 — the raw number is already right.
+  const samples: CalibrationSample[] = [];
+  for (let i = 0; i < 100; i++) {
+    const conf = i % 2 === 0 ? 0.6 : 0.8;
+    samples.push({ confidence: conf, win: i % 10 < conf * 10 });
+  }
+  assert.equal(fitConfidenceCalibration(samples), null);
+  assert.equal(calibratedWinProbability(0.8, null), 0.8);
+});

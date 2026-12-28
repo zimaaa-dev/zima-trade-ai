@@ -13,6 +13,12 @@ import {
   type ConfidenceCalibration,
 } from './confidence-calibration.ts';
 import { readLedgerEntries, type LedgerDecisionEvent, type LedgerTradeEvent } from './trade-ledger.ts';
+import {
+  computeCounterfactualStats,
+  loadCounterfactualLabels,
+  type CounterfactualLabel,
+  type CounterfactualStats,
+} from './counterfactual-labels.ts';
 
 export interface DecisionBucketMetrics {
   decisions: number;
@@ -56,6 +62,8 @@ export interface TradingMetrics {
     insights: KnowledgeInsight[];
     insightsComputedAt: number;
   };
+  /** Counterfactual outcomes of REJECTED decisions (virtual TP/SL path, no trades placed). */
+  counterfactual: CounterfactualStats;
 }
 
 function confidenceBucket(conf: number): string {
@@ -102,6 +110,7 @@ export function buildTradingMetrics(options?: {
   cases?: AiTradeKnowledgeCase[];
   insights?: KnowledgeInsight[];
   insightsComputedAt?: number;
+  counterfactualLabels?: CounterfactualLabel[];
   nowMs?: number;
 }): TradingMetrics {
   const entries = readLedgerEntries(options?.ledgerDir);
@@ -161,6 +170,9 @@ export function buildTradingMetrics(options?: {
   }
   const caseList = cases || [];
   const wins = caseList.filter((c) => c.outcome === 'WIN').length;
+  const counterfactual = computeCounterfactualStats(
+    options?.counterfactualLabels ?? Object.values(loadCounterfactualLabels())
+  );
 
   return {
     generatedAt: options?.nowMs ?? Date.now(),
@@ -180,5 +192,6 @@ export function buildTradingMetrics(options?: {
       insights: insights || [],
       insightsComputedAt,
     },
+    counterfactual,
   };
 }

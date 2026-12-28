@@ -239,6 +239,21 @@ const okxDemoUnsupportedSymbols = new Set<string>(['CLUSDT', 'UNIUSDT', 'SKHYUSD
 // Autonomous Bot Trading Engine for Mode 1 (Shadow Forward-Testing)
 let knowledgeBackfillDone = false;
 
+// Meta-filter win-rate source: knowledge cases ordered newest first, cached briefly
+// (the meta gate runs per candidate inside a 6 s cycle).
+let metaSideCasesCache: { cases: ReturnType<typeof loadAiTradeKnowledgeCases>; at: number } | null = null;
+function recentSideCasesForMeta(): ReturnType<typeof loadAiTradeKnowledgeCases> {
+  const now = Date.now();
+  if (!metaSideCasesCache || now - metaSideCasesCache.at > 30_000) {
+    const cases = loadAiTradeKnowledgeCases();
+    metaSideCasesCache = {
+      cases: [...cases].sort((a, b) => (b.closedAt || 0) - (a.closedAt || 0)),
+      at: now,
+    };
+  }
+  return metaSideCasesCache.cases;
+}
+
 export async function runBotEngineCycle() {
   if (!systemState.botTradingEnabled || systemState.isKillSwitchActive) {
     return;
@@ -1840,12 +1855,14 @@ export async function runBotEngineCycle() {
           }
 
           // 7. Secondary Meta-Labeling Quality Gate
-          const recentSideTrades = (systemState.closedTrades || [])
-            .filter((t) => t.side === side)
+          // Win rate comes from the persistent knowledge base (survives the stats reset on
+          // deploy), not from systemState.closedTrades which is empty right after an update.
+          const recentSideCases = recentSideCasesForMeta()
+            .filter((c) => c.side === side && (c.outcome === 'WIN' || c.outcome === 'LOSS'))
             .slice(0, 25);
           const recentSideWinRatePct =
-            recentSideTrades.length >= 6
-              ? (recentSideTrades.filter((t) => Number(t.netPnlUsdt) > 0).length / recentSideTrades.length) * 100
+            recentSideCases.length >= 6
+              ? (recentSideCases.filter((c) => Number(c.netPnlUsdt) > 0).length / recentSideCases.length) * 100
               : null;
 
           const metaVerdict = evaluateMetaLabelQualityGate({

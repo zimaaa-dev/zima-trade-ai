@@ -47,6 +47,7 @@ import {
   rssContentTooLarge,
   rssFetchCache,
 } from './src/lib/rss-news-feeds.ts';
+import { runCounterfactualLabeling } from './src/lib/counterfactual-labels.ts';
 import {
   okxSwapInstrumentsCache,
   okxInstrumentRegistry,
@@ -2061,6 +2062,16 @@ async function startServer() {
       } finally {
         releaseBotCycleLock(rssPollWatchdog, rLock.runId, Date.now(), { timedOutOrFailed: rssFailed });
       }
+    }, 10 * 60_000);
+
+    // Counterfactual labelling of rejected decisions: follows the OKX price path after
+    // each REJECT in the ledger (24 h horizon) and stores TP/SL-first outcomes. Read-only
+    // analytics for the learning layer; a few symbols per 10-minute run, oldest first.
+    setTimeout(() => {
+      runCounterfactualLabeling().catch(() => {});
+    }, 90_000);
+    setInterval(() => {
+      runCounterfactualLabeling().catch(() => {});
     }, 10 * 60_000);
 
     // Start background Autonomous Bot Trading Engine (optimized cycle with watchdog lock & auto kill-switch cooldown recovery)
