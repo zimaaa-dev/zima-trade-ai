@@ -4,6 +4,8 @@ import {
   normalizeGigaChatAuthKey,
   buildGigaChatOAuthHeaders,
   GigaChatTokenCache,
+  GIGACHAT_CHAT_BASES,
+  GIGACHAT_MODELS,
   resolveZhipuBases,
   ZHIPU_FREE_MODELS,
 } from './direct-ru-llm';
@@ -44,4 +46,13 @@ test('buildGigaChatOAuthHeaders and resolveZhipuBases produce valid headers and 
   assert.equal(bases[0], 'https://api.z.ai/api/paas/v4');
   assert.ok(bases.includes('https://open.bigmodel.cn/api/paas/v4'));
   assert.ok(ZHIPU_FREE_MODELS.includes('glm-4-flash'));
+});
+
+test('GigaChat chat API targets api.giga.chat first and keeps the legacy host as fallback', () => {
+  // gigachat.devices.sberbank.ru/api/v1 answers 502 on every path (verified 28.12.2026), api.giga.chat works with the same OAuth token.
+  assert.equal(GIGACHAT_CHAT_BASES[0], 'https://api.giga.chat/v1');
+  assert.ok(GIGACHAT_CHAT_BASES.includes('https://gigachat.devices.sberbank.ru/api/v1'));
+  for (const base of GIGACHAT_CHAT_BASES) assert.match(base, /^https:\/\/[^/]+\/(?:api\/)?v1$/);
+  // First model must be one that exists on api.giga.chat (GET /v1/models lists GigaChat-2, GigaChat-2-Pro, ...).
+  assert.equal(GIGACHAT_MODELS[0], 'GigaChat-2');
 });

@@ -1,7 +1,14 @@
 import https from 'node:https';
 import crypto from 'node:crypto';
 
-export const GIGACHAT_MODELS = ['GigaChat-2', 'GigaChat'] as const;
+export const GIGACHAT_MODELS = ['GigaChat-2', 'GigaChat-2-Pro', 'GigaChat'] as const;
+
+// The GigaChat chat API is served from api.giga.chat; the legacy host gigachat.devices.sberbank.ru/api/v1
+// answers 502 on every path (even GET /models), verified 28.12.2026. Keep the legacy base as a fallback.
+export const GIGACHAT_CHAT_BASES = [
+  'https://api.giga.chat/v1',
+  'https://gigachat.devices.sberbank.ru/api/v1',
+] as const;
 export const GIGACHAT_SCOPES = [
   'GIGACHAT_API_PERS',
   'GIGACHAT_API_B2B',
@@ -98,7 +105,7 @@ export class GigaChatTokenCache {
 
 export const gigaChatTokenCache = new GigaChatTokenCache();
 
-// Scoped strictly to Sberbank GigaChat endpoints (*.devices.sberbank.ru) which use Russian Ministry of Digital Development Root CA
+// Scoped strictly to GigaChat API endpoints (api.giga.chat, *.devices.sberbank.ru) which use Russian Ministry of Digital Development Root CA
 const sberHttpsAgent = new https.Agent({
   rejectUnauthorized: false,
   keepAlive: true,
@@ -238,44 +245,50 @@ export async function callGigaChatCompletion(
     ])
   );
 
+  // Same overall wall-clock budget as before (2×timeoutMs covers models of one host), now shared across hosts.
+  const deadline = startedAt + timeoutMs * 2;
   let lastErr = '';
-  for (const model of models) {
-    try {
-      const resp = await sberHttpsRequest(
-        'https://gigachat.devices.sberbank.ru/api/v1/chat/completions',
-        'POST',
-        {
-          Authorization: `Bearer ${auth.accessToken}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        JSON.stringify({
-          model,
-          messages,
-          temperature: 0.2,
-          ...(options?.maxTokens ? { max_tokens: options.maxTokens } : {}),
-        }),
-        timeoutMs
-      );
-      if (resp.status >= 200 && resp.status < 300) {
-        const data = JSON.parse(resp.text || '{}') as any;
-        const text = String(data?.choices?.[0]?.message?.content || '').trim();
-        if (text) {
-          return {
-            ok: true,
-            text,
-            modelUsed: String(data?.model || model),
-            scope: auth.scope,
-            latencyMs: Date.now() - startedAt,
-          };
+  baseLoop: for (const base of GIGACHAT_CHAT_BASES) {
+    for (const model of models) {
+      const remaining = deadline - Date.now();
+      if (remaining < 1000) break baseLoop;
+      try {
+        const resp = await sberHttpsRequest(
+          `${base}/chat/completions`,
+          'POST',
+          {
+            Authorization: `Bearer ${auth.accessToken}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          JSON.stringify({
+            model,
+            messages,
+            temperature: 0.2,
+            ...(options?.maxTokens ? { max_tokens: options.maxTokens } : {}),
+          }),
+          Math.min(timeoutMs, remaining)
+        );
+        if (resp.status >= 200 && resp.status < 300) {
+          const data = JSON.parse(resp.text || '{}') as any;
+          const text = String(data?.choices?.[0]?.message?.content || '').trim();
+          if (text) {
+            return {
+              ok: true,
+              text,
+              modelUsed: String(data?.model || model),
+              scope: auth.scope,
+              latencyMs: Date.now() - startedAt,
+            };
+          }
         }
+        if (resp.status === 401) {
+          gigaChatTokenCache.clear();
+        }
+        lastErr = `HTTP ${resp.status}: ${resp.text.slice(0, 140)}`;
+      } catch (err: any) {
+        lastErr = err?.message || 'GigaChat completion error';
       }
-      if (resp.status === 401) {
-        gigaChatTokenCache.clear();
-      }
-      lastErr = `HTTP ${resp.status}: ${resp.text.slice(0, 140)}`;
-    } catch (err: any) {
-      lastErr = err?.message || 'GigaChat completion error';
     }
   }
 
