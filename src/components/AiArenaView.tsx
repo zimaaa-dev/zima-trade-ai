@@ -1431,7 +1431,7 @@ export const AiArenaView: React.FC = () => {
                     Уведомления в Telegram: {tgStatus?.botUsername || '@zimatradeai_bot'}
                   </span>
                   <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-500/30 text-[10px] font-bold">
-                    ТОКЕН АКТИВЕН ({tgStatus?.maskedToken || '9239315632...JY5II'})
+                    {tgStatus?.hasToken ? `ТОКЕН АКТИВЕН (${tgStatus.maskedToken})` : 'ТОКЕН НЕ ЗАДАН'}
                   </span>
                   <span className="text-[11px] text-slate-300">
                     Получателей: <strong className="text-cyan-300">{tgStatus?.subscribers?.length || 0}</strong>

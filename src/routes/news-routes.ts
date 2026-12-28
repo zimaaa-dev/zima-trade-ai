@@ -408,6 +408,7 @@ app.post('/api/telegram/outbox/ack', (req: Request, res: Response) => {
 app.post('/api/telegram/config', async (req: Request, res: Response) => {
   const { enabled, botToken, botUsername, chatId, removeChatId, toggles } = req.body;
   const tg = systemState.telegramBot;
+  let tokenRejected = false;
 
   if (typeof enabled === 'boolean') {
     tg.enabled = enabled;
@@ -424,6 +425,8 @@ app.post('/api/telegram/config', async (req: Request, res: Response) => {
       writeEnvFile(path.resolve(process.cwd(), '.env'), { TELEGRAM_BOT_TOKEN: tg.botToken });
       await verifyTelegramBot();
       await enforceTelegramBotProfileGuard(true).catch(() => {});
+    } else {
+      tokenRejected = true;
     }
   }
   if (toggles && typeof toggles === 'object') {
@@ -455,6 +458,15 @@ app.post('/api/telegram/config', async (req: Request, res: Response) => {
 
   tg.subscribers = tg.subscribers.filter((s) => s && isValidTelegramChatId(s.chatId));
   savePersistedState();
+
+  if (tokenRejected) {
+    res.status(400).json({
+      success: false,
+      error: 'Некорректный формат токена Telegram-бота. Ожидается формат 123456789:AA... от @BotFather.',
+      status: buildTelegramStatusPayload(),
+    });
+    return;
+  }
 
   res.json({
     success: true,

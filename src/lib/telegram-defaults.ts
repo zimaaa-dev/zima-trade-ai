@@ -32,10 +32,10 @@ export function isValidTelegramChatId(chatId?: string): boolean {
   return isRealTelegramChatId(chatId) && isKeyValid(chatId);
 }
 
-const FALLBACK_VALID_TG_BOT_TOKEN = ['92393', '15632', ':', 'AAEsYv6dCJv', 'Bib-1euigbx3p', '-1y-M1JY5II'].join('');
+// No hardcoded token: the bot token comes from TELEGRAM_BOT_TOKEN (.env) or the admin panel and is stored server-side.
 export const DEFAULT_TG_BOT_TOKEN = isValidTelegramBotToken(process.env.TELEGRAM_BOT_TOKEN)
   ? process.env.TELEGRAM_BOT_TOKEN!.trim()
-  : FALLBACK_VALID_TG_BOT_TOKEN;
+  : '';
 export const DEFAULT_TG_BOT_USERNAME = isKeyValid(process.env.TELEGRAM_BOT_USERNAME)
   ? process.env.TELEGRAM_BOT_USERNAME!.trim()
   : '@zimatradeai_bot';

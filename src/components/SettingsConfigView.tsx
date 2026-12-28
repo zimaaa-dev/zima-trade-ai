@@ -16,6 +16,7 @@ import {
   Coins,
   Lock,
   AlertTriangle,
+  Shield,
   ShieldCheck,
   MessageSquare,
 } from 'lucide-react';
@@ -152,6 +153,8 @@ export const SettingsConfigView: React.FC = () => {
   // Telegram Bot (@zimatradeai_bot) State
   const [tgStatus, setTgStatus] = useState<TelegramBotStatus | null>(null);
   const [tgChatId, setTgChatId] = useState<string>('');
+  const [tgToken, setTgToken] = useState<string>('');
+  const [tgSavingToken, setTgSavingToken] = useState<boolean>(false);
   const [tgSyncing, setTgSyncing] = useState<boolean>(false);
   const [tgTesting, setTgTesting] = useState<boolean>(false);
   const [tgBanner, setTgBanner] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
@@ -245,6 +248,47 @@ export const SettingsConfigView: React.FC = () => {
       });
     } catch (err: any) {
       setTgBanner({ type: 'error', text: err.message || 'Ошибка сохранения настроек Telegram' });
+    }
+  };
+
+  const handleSaveTgToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTgBanner(null);
+    const clean = tgToken.trim();
+    if (!/^\d{6,15}:[A-Za-z0-9_-]{20,}$/.test(clean)) {
+      setTgBanner({
+        type: 'error',
+        text: 'Токен не похож на токен Telegram-бота. Формат: 123456789:AA... (получите у @BotFather).',
+      });
+      return;
+    }
+    setTgSavingToken(true);
+    try {
+      const res = await fetch('/api/telegram/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ botToken: clean, enabled: true }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        setTgBanner({ type: 'error', text: data?.error || 'Не удалось сохранить токен Telegram.' });
+        return;
+      }
+      if (data.status) {
+        setTgStatus(data.status);
+      }
+      setTgToken('');
+      setTgBanner({
+        type: data.status?.verified === false ? 'info' : 'success',
+        text:
+          data.status?.verified === false
+            ? `Токен сохранён, но Telegram API его не подтвердил${data.status?.lastError ? `: ${data.status.lastError}` : ''}. Проверьте токен в @BotFather.`
+            : `Токен сохранён${data.status?.botUsername ? ` (${data.status.botUsername})` : ''} и отправлен в Telegram API для проверки.`,
+      });
+    } catch (err: any) {
+      setTgBanner({ type: 'error', text: err.message || 'Ошибка сохранения токена Telegram' });
+    } finally {
+      setTgSavingToken(false);
     }
   };
 
@@ -501,9 +545,15 @@ export const SettingsConfigView: React.FC = () => {
                 <h2 className="text-base sm:text-lg font-extrabold text-white">
                   Центр уведомлений Telegram: <a href="https://t.me/zimatradeai_bot" target="_blank" rel="noreferrer" className="text-cyan-400 hover:underline">@zimatradeai_bot</a>
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-emerald-950 text-emerald-400 border border-emerald-500/30">
-                  ТОКЕН АКТИВЕН ({tgStatus?.maskedToken || '923931...JY5II'})
-                </span>
+                {tgStatus?.hasToken ? (
+                  <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-emerald-950 text-emerald-400 border border-emerald-500/30">
+                    ТОКЕН АКТИВЕН ({tgStatus.maskedToken})
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold bg-rose-950 text-rose-300 border border-rose-500/40">
+                    ТОКЕН НЕ ЗАДАН
+                  </span>
+                )}
                 <span
                   className={`px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold border ${
                     tgStatus?.chatId
@@ -576,6 +626,34 @@ export const SettingsConfigView: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Left 5 cols: Connect Chat ID & Bot Commands */}
           <div className="lg:col-span-5 bg-slate-950/90 border border-slate-800 rounded-xl p-4 space-y-4">
+            <form onSubmit={handleSaveTgToken} className="space-y-2 pb-4 border-b border-slate-800">
+              <span className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
+                <Shield className="w-4 h-4 text-cyan-400" />
+                <span>Токен Telegram-бота</span>
+              </span>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Получите у @BotFather (/mybots → API Token). Токен хранится только на сервере (.env) и в браузер больше не возвращается.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="password"
+                  value={tgToken}
+                  onChange={(e) => setTgToken(e.target.value)}
+                  placeholder="123456789:AAE... (токен от @BotFather)"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                />
+                <button
+                  type="submit"
+                  disabled={tgSavingToken || !tgToken.trim()}
+                  className="px-4 py-2 rounded-xl bg-cyan-950 hover:bg-cyan-900 disabled:opacity-50 text-cyan-200 border border-cyan-500/40 text-xs font-mono font-bold transition shrink-0"
+                >
+                  {tgSavingToken ? 'Сохранение...' : 'Сохранить токен'}
+                </button>
+              </div>
+            </form>
+
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
                 <Bell className="w-4 h-4 text-cyan-400" />
