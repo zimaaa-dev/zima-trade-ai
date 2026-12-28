@@ -673,8 +673,9 @@ export function savePersistedState(immediate: boolean = false): void {
       // Unique temp name: a sync write must never rename/delete the temp file of an
       // in-flight async write (that race caused ENOENT rename errors).
       const tmpFile = `${PERSIST_FILE}.tmp-${process.pid}-${++persistTmpSeq}`;
-      fs.writeFileSync(tmpFile, JSON.stringify(payload), 'utf-8');
+      fs.writeFileSync(tmpFile, JSON.stringify(payload), { encoding: 'utf-8', mode: 0o600 });
       fs.renameSync(tmpFile, PERSIST_FILE);
+      fs.chmodSync(PERSIST_FILE, 0o600); // state holds the bot token: keep owner-only even after rewrite
       lastSavedAtTs = payload.savedAt;
     } catch (err) {
       console.warn('Failed to persist runtime state immediately to disk:', err);
@@ -695,8 +696,9 @@ export function savePersistedState(immediate: boolean = false): void {
       }
       const payload = buildPersistPayload();
       const tmpFile = `${PERSIST_FILE}.tmp-${process.pid}-${++persistTmpSeq}`;
-      await fs.promises.writeFile(tmpFile, JSON.stringify(payload), 'utf-8');
+      await fs.promises.writeFile(tmpFile, JSON.stringify(payload), { encoding: 'utf-8', mode: 0o600 });
       await fs.promises.rename(tmpFile, PERSIST_FILE);
+      await fs.promises.chmod(PERSIST_FILE, 0o600);
       lastSavedAtTs = payload.savedAt;
     } catch (err) {
       console.warn('Async persist state warning:', err);
