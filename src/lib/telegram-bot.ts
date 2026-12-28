@@ -1,10 +1,13 @@
 // Telegram Bot Engine: API calls, bot profile guard, DND, notifications,
 // delayed dispatch, command replies, update polling and production relay bridge.
 // Extracted verbatim from server.ts.
+import fs from 'fs';
 import os from 'os';
-import { exec } from 'child_process';
+import path from 'path';
+import { exec, execFile } from 'child_process';
 import util from 'util';
 const execPromise = util.promisify(exec);
+const execFilePromise = util.promisify(execFile);
 import {
   systemState,
   savePersistedState,
@@ -133,14 +136,21 @@ async function callTelegramApi(
     }
   }
 
-  // OS-level curl -4 fallback (bypasses Node undici IPv6/TLS socket issues on Linux VPS)
+  // OS-level curl -4 fallback (bypasses Node undici IPv6/TLS socket issues on Linux VPS).
+  // The URL (which embeds the bot token) is handed to curl through a private temp config file,
+  // never through argv or a shell, so `ps` cannot reveal it.
   for (const base of TELEGRAM_API_BASES) {
     const url = `${base}/bot${token}/${cleanMethod}`;
+    let tmpDir = '';
     try {
-      const cmd = payload
-        ? `curl -4 -sS --max-time 4 -X POST -H "Content-Type: application/json" -d '${JSON.stringify(payload).replace(/'/g, "'\\''")}' "${url}"`
-        : `curl -4 -sS --max-time 4 "${url}"`;
-      const { stdout } = await execPromise(cmd, { timeout: 4500 });
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zima-tg-'));
+      const cfgPath = path.join(tmpDir, 'curl.cfg');
+      fs.writeFileSync(cfgPath, `url = "${url.replace(/"/g, '%22')}"\n`, { mode: 0o600 });
+      const args = ['-4', '-sS', '--max-time', '4', '-K', cfgPath];
+      if (payload) {
+        args.push('-X', 'POST', '-H', 'Content-Type: application/json', '--data-binary', JSON.stringify(payload));
+      }
+      const { stdout } = await execFilePromise('curl', args, { timeout: 4500 });
       const data = JSON.parse(stdout);
       if (data && typeof data.ok === 'boolean') {
         if (data.ok) {
@@ -150,6 +160,10 @@ async function callTelegramApi(
       }
     } catch {
       // ignore curl fallback error
+    } finally {
+      if (tmpDir) {
+        try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+      }
     }
   }
 
@@ -1091,7 +1105,7 @@ export async function runProductionTelegramRelayBridge(): Promise<void> {
       const updRes = await callTelegramApi(token, `getUpdates${offsetParam}`, undefined, 3500);
       if (updRes.ok && Array.isArray(updRes.data?.result) && updRes.data.result.length > 0) {
         const [prodHealthRes, prodPosRes] = await Promise.all([
-          fetch(`${prodBase}/api/system/health`, { signal: AbortSignal.timeout(2500) }).catch(() => null),
+          fetch(`${prodBase}/api/system/health`, { headers: SERVICE_SECRET ? { 'x-zima-service': SERVICE_SECRET } : {}, signal: AbortSignal.timeout(2500) }).catch(() => null),
           fetch(`${prodBase}/api/positions`, { headers: SERVICE_SECRET ? { 'x-zima-service': SERVICE_SECRET } : {}, signal: AbortSignal.timeout(2500) }).catch(() => null),
         ]);
         const prodHealth = prodHealthRes?.ok ? await prodHealthRes.json().catch(() => null) : null;

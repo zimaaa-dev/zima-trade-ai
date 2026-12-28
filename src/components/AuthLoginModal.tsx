@@ -37,6 +37,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
   const [password, setPassword] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
   const [pin, setPin] = useState<string>('');
+  const [setupToken, setSetupToken] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,8 +49,8 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
     e.preventDefault();
     setError(null);
 
-    if (password.trim().length < 6) {
-      setError('Пароль администратора должен содержать минимум 6 символов');
+    if (password.trim().length < 12) {
+      setError('Пароль администратора должен содержать минимум 12 символов');
       return;
     }
     if (password.trim() !== confirmPassword.trim()) {
@@ -66,6 +67,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
           username: username.trim() || 'admin',
           newPassword: password.trim(),
           newPin: pin.trim() || undefined,
+          setupToken: setupToken.trim() || undefined,
         }),
       });
       const data = await res.json();
@@ -141,7 +143,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
         {!hasCustomPassword ? (
           <form onSubmit={handleInitialSetup} className="space-y-4">
             <div className="bg-amber-950/40 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-200 leading-relaxed">
-              Для безопасности торгового счета стандартные пароли отключены. Задайте персональный пароль администратора (минимум 6 символов).
+              Для безопасности торгового счета стандартные пароли отключены. Задайте персональный пароль администратора (минимум 12 символов). Первичная настройка доступна только с сервера (SSH-туннель) или по одноразовому токену ZIMA_SETUP_TOKEN.
             </div>
 
             <div>
@@ -160,13 +162,13 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
 
             <div>
               <label className="block text-xs font-mono text-slate-300 mb-1.5">
-                Новый пароль администратора (мин. 6 символов)
+                Новый пароль администратора (мин. 12 символов)
               </label>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={6}
+                  minLength={12}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Введите надежный пароль..."
@@ -191,7 +193,7 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
-                  minLength={6}
+                  minLength={12}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Повторите пароль..."
@@ -201,18 +203,31 @@ export const AuthLoginScreen: React.FC<AuthLoginScreenProps> = ({
 
               <div>
                 <label className="block text-xs font-mono text-slate-300 mb-1.5">
-                  PIN-код (4–8 цифр, опц.)
+                  PIN-код (6–12 цифр, опц.)
                 </label>
                 <input
                   type="password"
                   inputMode="numeric"
-                  maxLength={8}
+                  maxLength={12}
                   value={pin}
                   onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
                   placeholder="Необязательно"
                   className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-cyan-400"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-mono text-slate-300 mb-1.5">
+                Токен первичной настройки (если задан ZIMA_SETUP_TOKEN)
+              </label>
+              <input
+                type="password"
+                value={setupToken}
+                onChange={(e) => setSetupToken(e.target.value)}
+                placeholder="Необязательно при доступе с сервера"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-cyan-400"
+              />
             </div>
 
             {error && (
@@ -480,6 +495,18 @@ export const AuthSettingsModal: React.FC<AuthSettingsModalProps> = ({
             />
           </div>
 
+          <div>
+            <label className="block text-slate-300 mb-1">Текущий пароль (обязательно для сохранения)</label>
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Введите текущий пароль"
+              autoComplete="current-password"
+              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
+            />
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-slate-300 mb-1">Логин оператора</label>
@@ -492,14 +519,14 @@ export const AuthSettingsModal: React.FC<AuthSettingsModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-slate-300 mb-1">Новый быстрый PIN (4–8 цифр)</label>
+              <label className="block text-slate-300 mb-1">Новый быстрый PIN (6–12 цифр)</label>
               <input
                 type="password"
                 inputMode="numeric"
-                maxLength={8}
+                maxLength={12}
                 value={newPin}
                 onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))}
-                placeholder={hasCustomPassword ? 'Без изменений' : 'Задайте 4–8 цифр'}
+                placeholder={hasCustomPassword ? 'Без изменений' : 'Задайте 6–12 цифр'}
                 className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
               />
             </div>
@@ -511,7 +538,7 @@ export const AuthSettingsModal: React.FC<AuthSettingsModalProps> = ({
               type="password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder={hasCustomPassword ? '••••••••' : 'Минимум 6 символов'}
+              placeholder={hasCustomPassword ? '••••••••••••' : 'Минимум 12 символов'}
               className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-400"
             />
           </div>

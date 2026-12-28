@@ -81,6 +81,19 @@ import { recordClosedPosition, addBotLog } from './src/lib/trade-recording.ts';
 import { resetStatsOnVersionChange } from './src/lib/stats-reset.ts';
 import { registerEmitAppNotification } from './src/lib/runtime-hooks.ts';
 import {
+  CONTENT_SECURITY_POLICY,
+  PIN_PATTERN,
+  PASSWORD_MIN_LENGTH,
+  SECURITY_HEADERS,
+  hashSecret,
+  hashSessionToken,
+  isLoopbackAddress,
+  resolveClientIp,
+  safeEqualStrings,
+  sessionTokenMatches,
+  verifySecret,
+} from './src/lib/auth-security.ts';
+import {
   PROD_NODE_URL,
   SERVICE_SECRET,
   telegramOutboxQueue,
@@ -593,8 +606,16 @@ process.on('unhandledRejection', (reason) => {
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+app.disable('x-powered-by');
 /** Concurrent-position budget on a normal balance (1 slot on micro-balances <= $30). */
 app.use(express.json());
+
+// Security headers on every response. CSP only with the built frontend: the Vite dev server needs inline scripts.
+app.use((_req, res, next) => {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+  if (process.env.NODE_ENV === 'production') res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+  next();
+});
 
 // CORS: same-origin + explicit CORS_ORIGINS + localhost dev. Never '*': API can trade and store keys.
 app.use((req, res, next) => {
@@ -626,7 +647,15 @@ app.use('/api', (req, res, next) => {
   const sessionToken = req.headers['x-zima-session'];
   if (typeof sessionToken === 'string' && verifySessionToken(sessionToken)) return next();
   const serviceHeader = req.headers['x-zima-service'];
-  if (SERVICE_SECRET && typeof serviceHeader === 'string' && serviceHeader === SERVICE_SECRET) return next();
+  // Service secret is only honored from the local process/tunnel socket, and compared in constant time.
+  if (
+    SERVICE_SECRET &&
+    isLoopbackAddress(req.socket?.remoteAddress) &&
+    typeof serviceHeader === 'string' &&
+    safeEqualStrings(serviceHeader, SERVICE_SECRET)
+  ) {
+    return next();
+  }
   return res.status(401).json({ error: 'Unauthorized: session token required' });
 });
 
@@ -1752,13 +1781,16 @@ const AUTH_CONFIG_FILE = path.resolve(process.cwd(), 'data', 'auth_config.json')
 const LOGIN_RATE_LIMIT_WINDOW_MS = 60_000;
 const LOGIN_RATE_LIMIT_MAX_ATTEMPTS = 5;
 export const loginFailuresByIp = new Map<string, number[]>();
+const LOGIN_USER_RATE_WINDOW_MS = 5 * 60_000;
+const LOGIN_USER_RATE_MAX_ATTEMPTS = 10;
+export const loginFailuresByUser = new Map<string, number[]>();
 
 export function getClientIp(req: Request): string {
-  const xff = req.headers['x-forwarded-for'];
-  if (typeof xff === 'string' && xff.trim()) {
-    return xff.split(',')[0].trim();
-  }
-  return req.socket?.remoteAddress || '127.0.0.1';
+  return resolveClientIp(req.socket?.remoteAddress, req.headers as Record<string, string | string[] | undefined>);
+}
+
+function userRateKey(username: string | undefined): string {
+  return `user:${String(username || 'admin').trim().toLowerCase().slice(0, 64)}`;
 }
 
 export function recordFailedLoginAttempt(req: Request, username: string, authMethod: string, reason: string): void {
@@ -1767,6 +1799,10 @@ export function recordFailedLoginAttempt(req: Request, username: string, authMet
   const recent = (loginFailuresByIp.get(ip) || []).filter((ts) => now - ts < LOGIN_RATE_LIMIT_WINDOW_MS);
   recent.push(now);
   loginFailuresByIp.set(ip, recent);
+  const uKey = userRateKey(username);
+  const userRecent = (loginFailuresByUser.get(uKey) || []).filter((ts) => now - ts < LOGIN_USER_RATE_WINDOW_MS);
+  userRecent.push(now);
+  loginFailuresByUser.set(uKey, userRecent);
 
   const entry: FailedLoginAttemptRecord = {
     timestamp: now,
@@ -1783,7 +1819,7 @@ export function recordFailedLoginAttempt(req: Request, username: string, authMet
   console.warn(`[AUTH SECURITY] Неудачная попытка входа: ip=${ip} user=${entry.username} method=${authMethod} reason=${reason}`);
 }
 
-export function isIpRateLimited(req: Request): { limited: boolean; retryAfterSec: number } {
+export function isIpRateLimited(req: Request, username?: string): { limited: boolean; retryAfterSec: number } {
   const now = Date.now();
   const ip = getClientIp(req);
   const recent = (loginFailuresByIp.get(ip) || []).filter((ts) => now - ts < LOGIN_RATE_LIMIT_WINDOW_MS);
@@ -1793,11 +1829,20 @@ export function isIpRateLimited(req: Request): { limited: boolean; retryAfterSec
     const retryAfterSec = Math.max(1, Math.ceil((LOGIN_RATE_LIMIT_WINDOW_MS - (now - oldest)) / 1000));
     return { limited: true, retryAfterSec };
   }
+  // Per-account limit: survives IP rotation / botnet guessing of one username.
+  const uKey = userRateKey(username);
+  const userRecent = (loginFailuresByUser.get(uKey) || []).filter((ts) => now - ts < LOGIN_USER_RATE_WINDOW_MS);
+  loginFailuresByUser.set(uKey, userRecent);
+  if (userRecent.length >= LOGIN_USER_RATE_MAX_ATTEMPTS) {
+    const oldest = userRecent[0];
+    const retryAfterSec = Math.max(1, Math.ceil((LOGIN_USER_RATE_WINDOW_MS - (now - oldest)) / 1000));
+    return { limited: true, retryAfterSec };
+  }
   return { limited: false, retryAfterSec: 0 };
 }
 
 export function hashWithSalt(secret: string, salt: string): string {
-  return crypto.createHash('sha256').update(`${salt}:${secret}`).digest('hex');
+  return hashSecret(secret, salt);
 }
 
 function loadOrCreateAuthConfig(): PersistedAuthConfig {
@@ -1823,11 +1868,11 @@ function loadOrCreateAuthConfig(): PersistedAuthConfig {
   const initialUser = (process.env.ZIMA_ADMIN_USER || 'admin').trim();
   const envPass = (process.env.ZIMA_ADMIN_PASSWORD || '').trim();
   const envPin = (process.env.ZIMA_PIN_CODE || '').trim();
-  const hasEnvPass = envPass.length >= 6;
+  const hasEnvPass = envPass.length >= PASSWORD_MIN_LENGTH;
 
   // Generate an unguessable random bootstrap secret when ZIMA_ADMIN_PASSWORD is not set
   const bootstrapPass = hasEnvPass ? envPass : crypto.randomBytes(24).toString('hex');
-  const bootstrapPin = envPin.length >= 4 ? envPin : crypto.randomBytes(12).toString('hex');
+  const bootstrapPin = PIN_PATTERN.test(envPin) ? envPin : crypto.randomBytes(12).toString('hex');
 
   const initialConfig: PersistedAuthConfig = {
     username: initialUser,
@@ -1852,7 +1897,8 @@ export function saveAuthConfig(cfg: PersistedAuthConfig): void {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    fs.writeFileSync(AUTH_CONFIG_FILE, JSON.stringify(cfg, null, 2), 'utf-8');
+    fs.writeFileSync(AUTH_CONFIG_FILE, JSON.stringify(cfg, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    try { fs.chmodSync(AUTH_CONFIG_FILE, 0o600); } catch {}
   } catch (err) {
     console.warn('Failed to save auth_config.json:', err);
   }
@@ -1869,13 +1915,25 @@ export function extractAuthToken(req: Request): string | null {
   if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
     return authHeader.slice(7).trim();
   }
+  // HttpOnly session cookie set by /api/auth/login (not readable from page JS).
+  const cookieHeader = req.headers.cookie;
+  if (typeof cookieHeader === 'string' && cookieHeader) {
+    for (const part of cookieHeader.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx === -1) continue;
+      if (part.slice(0, idx).trim() === 'zima_session') {
+        const value = decodeURIComponent(part.slice(idx + 1).trim());
+        if (value) return value;
+      }
+    }
+  }
   return null;
 }
 
 export function verifySessionToken(token: string | null): AuthSessionRecord | null {
   if (!token) return null;
   const now = Date.now();
-  const found = authState.sessions.find((s) => s.token === token && s.expiresAt > now);
+  const found = authState.sessions.find((s) => s.expiresAt > now && sessionTokenMatches(s.token, token));
   return found || null;
 }
 
@@ -1928,13 +1986,13 @@ export function injectQuery(url, queryToInject) {
 
 // --- Route registration ---
 registerAiChatRoutes(app, {  });
-registerAuthRoutes(app, { authState, extractAuthToken, getClientIp, hashWithSalt, isIpRateLimited, loginFailuresByIp, recordFailedLoginAttempt, saveAuthConfig, verifySessionToken });
+registerAuthRoutes(app, { authState, extractAuthToken, getClientIp, hashWithSalt, isIpRateLimited, loginFailuresByIp, loginFailuresByUser, recordFailedLoginAttempt, saveAuthConfig, verifySessionToken });
 registerBotsRoutes(app, {  });
 registerConfigRoutes(app, { buildFullSystemHealthPayload, writeEnvFile });
 registerExchangeRoutes(app, { buildFullSystemHealthPayload, writeEnvFile });
 registerMarketRoutes(app, {  });
 registerNewsRoutes(app, { buildTelegramStatusPayload, computeWeightedSentimentScore, dispatchDailyTelegramDigestReport, normalizeChannelHandle, scanActiveNewsChannelOnce, writeEnvFile });
-registerSystemRoutes(app, { buildFullSystemHealthPayload, executeSystemFactoryReset });
+registerSystemRoutes(app, { buildFullSystemHealthPayload, executeSystemFactoryReset, authState, extractAuthToken, verifySessionToken });
 registerUpdatesRoutes(app, { GITHUB_REPO_URL, getAvailableUpdates: () => availableUpdates, backupsList, collectSyncableWorkspaceFiles, getCurrentSystemVersion: () => currentSystemVersion, execFilePromise, execPromise, getLiveGitStatus, getIsAutoSyncEnabled: () => isAutoSyncEnabled, getLastBackupTs: () => lastBackupTs, getLastKnownGitStatus: () => lastKnownGitStatus, quarantineWeightsList, getReleaseChannel: () => releaseChannel, serverStartTs, setCurrentSystemVersion, setIsAutoSyncEnabled, setLastBackupTs, setReleaseChannel });
 registerWalletRoutes(app, { executeSystemFactoryReset });
 
@@ -1947,8 +2005,10 @@ async function startServer() {
 
   app.use((err: any, req: Request, res: Response, next: any) => {
     if (req.path.startsWith('/api/')) {
+      // Details go to the server log only; clients get a generic message.
+      console.error('[API ERROR]', req.method, req.path, err);
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.status(500).json({ error: 'Internal Server Error', message: err?.message || 'Unknown error' });
+      res.status(500).json({ error: 'Internal Server Error' });
       return;
     }
     next(err);
@@ -1979,8 +2039,10 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ZimaTrade AI Terminal running at http://0.0.0.0:${PORT}`);
+  // Loopback only: the public entry point is the HTTPS Cloudflare tunnel (cloudflared -> 127.0.0.1:3000).
+  const BIND_HOST = (process.env.BIND_HOST || '127.0.0.1').trim();
+  app.listen(PORT, BIND_HOST, () => {
+    console.log(`ZimaTrade AI Terminal running at http://${BIND_HOST}:${PORT}`);
     // Stage 1 Startup Reconciliation Gate (OKX SWAP specs + Exchange vs Terminal state before READY)
     runStartupReconciliation().catch(() => {});
     // Kronos K-line forecast sidecar (fail-open; background venv/model setup on first boot).

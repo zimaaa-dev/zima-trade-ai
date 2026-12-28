@@ -7,7 +7,8 @@ import path from 'path';
 import { getMskDayWindow } from '../lib/engine-math.ts';
 import { areOkxKeysConfigured, runStartupReconciliation, syncOkxAccountState } from '../lib/okx-live-execution.ts';
 import { savePersistedState, systemState } from '../lib/runtime-state.ts';
-import { PROD_NODE_URL, emitAppNotification } from '../lib/telegram-bot.ts';
+import { PROD_NODE_URL, SERVICE_SECRET, emitAppNotification } from '../lib/telegram-bot.ts';
+import { isLoopbackAddress, safeEqualStrings } from '../lib/auth-security.ts';
 import { isKeyValid } from '../lib/telegram-defaults.ts';
 import { calculatePortfolioSummary, computeWorkingCapitalUsdt } from '../lib/wallet-math.ts';
 import { resetTradingStatistics } from '../lib/stats-reset.ts';
@@ -18,20 +19,40 @@ import type * as ServerModule from '../../server.ts';
 export interface SystemDeps {
   buildFullSystemHealthPayload: typeof ServerModule.buildFullSystemHealthPayload;
   executeSystemFactoryReset: typeof ServerModule.executeSystemFactoryReset;
+  authState: typeof ServerModule.authState;
+  extractAuthToken: typeof ServerModule.extractAuthToken;
+  verifySessionToken: typeof ServerModule.verifySessionToken;
 }
 
 export function registerSystemRoutes(app: Express, deps: SystemDeps): void {
   const {
     buildFullSystemHealthPayload,
     executeSystemFactoryReset,
+    authState,
+    extractAuthToken,
+    verifySessionToken,
   } = deps;
 
-app.get(['/api/system/health', '/api/health'], (_req: Request, res: Response) => {
+app.get(['/api/system/health', '/api/health'], (req: Request, res: Response) => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   try {
     const payload = buildFullSystemHealthPayload();
-    res.json(payload);
+    // Unauthenticated callers only get liveness (status/uptime/timestamp); balances, PnL,
+    // node topology and trading flags require a session or the local service secret.
+    const serviceHeader = req.headers['x-zima-service'];
+    const authorized =
+      Boolean(verifySessionToken(extractAuthToken(req))) ||
+      authState.requireAuth === false ||
+      (Boolean(SERVICE_SECRET) &&
+        isLoopbackAddress(req.socket?.remoteAddress) &&
+        typeof serviceHeader === 'string' &&
+        safeEqualStrings(serviceHeader, SERVICE_SECRET));
+    if (authorized) {
+      res.json(payload);
+    } else {
+      res.json({ status: payload.status, uptimeSec: payload.uptimeSec, timestamp: payload.timestamp });
+    }
   } catch (err: any) {
     res.status(500).json({
       status: 'DEGRADED',
@@ -93,7 +114,7 @@ app.get('/api/system/cloudflare', (_req: Request, res: Response) => {
   res.json({
     enabled: true,
     isRunning,
-    tunnelUrl: tunnelUrl || 'https://stories-feof-trains-chip.trycloudflare.com',
+    tunnelUrl: tunnelUrl || null,
     watchdogConfig: {
       workerDir: '(cloudflare dashboard)',
       cronInterval: '60s',

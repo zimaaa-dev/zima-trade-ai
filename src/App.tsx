@@ -33,7 +33,6 @@ const WalletPortfolioView = lazy(() =>
   import('./components/WalletPortfolioView.tsx').then((m) => ({ default: m.WalletPortfolioView }))
 );
 
-const AUTH_STORAGE_KEY = 'zima_auth_token';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
@@ -47,23 +46,14 @@ export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [requireAuth, setRequireAuth] = useState<boolean>(true);
   const [hasCustomPassword, setHasCustomPassword] = useState<boolean>(false);
-  const [sessionToken, setSessionToken] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(AUTH_STORAGE_KEY);
-    } catch {
-      return null;
-    }
-  });
+  // Kept in memory only for the current tab; the actual session is the HttpOnly cookie.
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [operator, setOperator] = useState<OperatorProfile | null>(null);
   const [isAuthSettingsOpen, setIsAuthSettingsOpen] = useState<boolean>(false);
 
-  const checkAuthStatus = async (tokenOverride?: string | null) => {
-    const tok = tokenOverride !== undefined ? tokenOverride : sessionToken;
+  const checkAuthStatus = async () => {
     try {
       const headers: Record<string, string> = { Accept: 'application/json' };
-      if (tok) {
-        headers['x-zima-session'] = tok;
-      }
       const res = await fetch('/api/auth/status', { headers }).catch(() => null);
       if (res && res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
         const data = await res.json();
@@ -85,9 +75,7 @@ export default function App() {
 
   const fetchHealth = useCallback(async () => {
     try {
-      const res = await fetch('/api/system/health', {
-        headers: { Accept: 'application/json' },
-      }).catch(() => null);
+      const res = await fetch('/api/system/health', { headers: { Accept: 'application/json' } }).catch(() => null);
 
       if (!res || !res.ok) {
         return;
@@ -121,11 +109,6 @@ export default function App() {
   }, [fetchHealth]);
 
   const handleLoginSuccess = (token: string, op: OperatorProfile) => {
-    try {
-      localStorage.setItem(AUTH_STORAGE_KEY, token);
-    } catch {
-      // ignore storage error
-    }
     setSessionToken(token);
     setOperator(op);
     setHasCustomPassword(true);
@@ -135,16 +118,7 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
-      const headers: Record<string, string> = {};
-      if (sessionToken) {
-        headers['x-zima-session'] = sessionToken;
-      }
-      await fetch('/api/auth/logout', { method: 'POST', headers });
-    } catch {
-      // ignore
-    }
-    try {
-      localStorage.removeItem(AUTH_STORAGE_KEY);
+      await fetch('/api/auth/logout', { method: 'POST' });
     } catch {
       // ignore
     }
