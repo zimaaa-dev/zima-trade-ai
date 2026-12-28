@@ -1125,38 +1125,45 @@ export function loadPersistedState(): void {
             }
           }
         }
+        // Retired feed URLs (sources that began answering 403/429 to this server) are
+        // reconciled on every boot: the channel row keeps its id, toggle and stats and
+        // only its URL/metadata move to the replacement feed. Idempotent and cheap.
+        for (const feed of RSS_FEED_CATALOG) {
+          const legacy = (feed.legacyUrls || []).map((u) => u.toLowerCase());
+          if (legacy.length === 0) continue;
+          const target = feed.url.toLowerCase();
+          if (
+            filteredChannels.some(
+              (c: any) => String(c.username || '').trim().toLowerCase() === target
+            )
+          ) {
+            continue;
+          }
+          const old = filteredChannels.find((c: any) =>
+            legacy.includes(String(c.username || '').trim().toLowerCase())
+          );
+          if (!old) continue;
+          const fresh = buildRssChannel(feed, Date.now());
+          Object.assign(old, fresh, {
+            channelId: old.channelId ?? fresh.channelId,
+            isEnabled: old.isEnabled !== false,
+            status: old.status === 'BANNED' ? 'BANNED' : 'APPROVED',
+            totalSignals: old.totalSignals || 0,
+          });
+        }
         if (
           !parsed.rssDefaultsSeeded ||
           !(parsed as any).rssFeedsV2Seeded ||
           !(parsed as any).rssFeedsV3Seeded
         ) {
-          // Seed every curated free RSS feed that is not configured yet. A channel
-          // still pointing at a retired URL of a catalog feed (a source that began
-          // answering 403/429 to this server) is moved to the new URL in place, so
-          // its id, toggle and stats survive. Operator-edited channels are untouched.
+          // First run of the RSS catalog on this server: add feeds that are missing.
+          // A feed the operator removed later is not re-added (the flags are set now).
           for (const feed of RSS_FEED_CATALOG) {
             const target = feed.url.toLowerCase();
-            const legacy = new Set((feed.legacyUrls || []).map((u) => u.toLowerCase()));
             const hasTarget = filteredChannels.some(
               (c: any) => String(c.username || '').trim().toLowerCase() === target
             );
-            if (hasTarget) continue;
-            const old = legacy.size
-              ? filteredChannels.find((c: any) =>
-                  legacy.has(String(c.username || '').trim().toLowerCase())
-                )
-              : undefined;
-            if (old) {
-              const fresh = buildRssChannel(feed, Date.now());
-              Object.assign(old, fresh, {
-                channelId: old.channelId ?? fresh.channelId,
-                isEnabled: old.isEnabled !== false,
-                status: old.status === 'BANNED' ? 'BANNED' : 'APPROVED',
-                totalSignals: old.totalSignals || 0,
-              });
-              continue;
-            }
-            filteredChannels.push(buildRssChannel(feed, Date.now()));
+            if (!hasTarget) filteredChannels.push(buildRssChannel(feed, Date.now()));
           }
         }
         systemState.rssDefaultsSeeded = true;

@@ -147,15 +147,16 @@ export const RSS_FEED_CATALOG: RssFeedSpec[] = [
   },
   {
     channelId: 1019,
-    title: 'Bitcoin Magazine RSS',
-    url: 'https://bitcoinmagazine.com/feed',
-    category: 'Биткоин, майнинг, индустрия (RSS)',
+    title: 'AMBCrypto RSS',
+    url: 'https://ambcrypto.com/feed/',
+    category: 'Альткоины, DeFi, индустрия (RSS)',
     influenceWeight: 0.72,
     trustScore: 84.0,
     winRateShadow: 0.64,
     profitFactor: 1.7,
     maxDrawdownPct: 4.0,
-    legacyUrls: ['https://slowmist.medium.com/feed'],
+    // SlowMist resets Node connections; Bitcoin Magazine answers 403 to this server.
+    legacyUrls: ['https://slowmist.medium.com/feed', 'https://bitcoinmagazine.com/feed'],
   },
 ];
 

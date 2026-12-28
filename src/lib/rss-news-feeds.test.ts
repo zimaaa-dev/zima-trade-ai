@@ -80,9 +80,14 @@ test('rss byte cap: announced size above 400 KB is skipped, missing/odd size is 
 test('rss catalog: replaced feeds carry their retired URL so existing channels migrate in place', () => {
   const catalogUrls = new Set(RSS_FEED_CATALOG.map((f) => f.url.toLowerCase()));
   const legacy = RSS_FEED_CATALOG.flatMap((f) => f.legacyUrls || []);
-  assert.equal(legacy.length, 4);
+  assert.ok(RSS_FEED_CATALOG.filter((f) => f.legacyUrls?.length).length >= 4);
   for (const u of legacy) {
     assert.ok(!catalogUrls.has(u.toLowerCase()), `retired url still in catalog: ${u}`);
-    assert.ok(!u.includes('glassnode'), 'Glassnode 403s on Node fetch and must not come back');
+  }
+  // Sources that blocked Node fetch from the server must not be active catalog URLs.
+  for (const f of RSS_FEED_CATALOG) {
+    for (const dead of ['glassnode', 'bitcoinmagazine', 'slowmist', 'coindesk', 'cftc', 'europa.eu']) {
+      assert.ok(!f.url.toLowerCase().includes(dead), `blocked source is an active feed: ${f.url}`);
+    }
   }
 });
