@@ -41,6 +41,13 @@ import {
   type TelegramBotRuntimeState,
 } from './src/lib/runtime-state.ts';
 import {
+  RSS_FETCH_TIMEOUT_MS,
+  RSS_MAX_BYTES,
+  isRssOrFeedChannel,
+  rssContentTooLarge,
+  rssFetchCache,
+} from './src/lib/rss-news-feeds.ts';
+import {
   okxSwapInstrumentsCache,
   okxInstrumentRegistry,
   refreshOkxSwapInstrumentsCache,
@@ -1310,14 +1317,13 @@ async function fetchActionableSignalsFromChannel(channel: any): Promise<
       : 'https://cointelegraph.com/rss';
     try {
       const res = await fetch(rssUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; ZimaTradeAI-RSS/2.6)',
-          Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9',
-        },
-        signal: AbortSignal.timeout(6500),
+        headers: rssFetchCache.headers(rssUrl),
+        signal: AbortSignal.timeout(RSS_FETCH_TIMEOUT_MS),
       });
-      if (res.ok) {
-        const xml = await res.text();
+      // 304 Not Modified: nothing changed since the last poll, no body downloaded.
+      rssFetchCache.record(rssUrl, res);
+      if (res.ok && !rssContentTooLarge(res.headers.get('content-length'))) {
+        const xml = (await res.text()).slice(0, RSS_MAX_BYTES);
         const rssItems = parseRssOrAtomFeedXml(xml, channel.title || 'RSS Feed', rssUrl, Date.now());
         if (rssItems.length > 0) {
           return rssItems.map((n) => ({
@@ -1506,13 +1512,29 @@ export async function scanActiveNewsChannelOnce(notifyTelegram: boolean = true, 
 
 async function scanAllActiveTelegramChannels(): Promise<void> {
   const activeChannels = systemState.channels.filter(
-    (c) => c.status !== 'BANNED' && c.isEnabled !== false
+    (c) => c.status !== 'BANNED' && c.isEnabled !== false && !isRssOrFeedChannel(c)
   );
   // Scan ALL channels every tick (bounded parallelism) instead of one channel per tick.
   const CONCURRENCY = 4;
   for (let i = 0; i < activeChannels.length; i += CONCURRENCY) {
     await Promise.allSettled(
       activeChannels.slice(i, i + CONCURRENCY).map((ch) => scanActiveNewsChannelOnce(false, ch))
+    );
+  }
+}
+
+const RSS_SCAN_CONCURRENCY = 3;
+
+// RSS/Atom feeds are polled by their own 10-minute loop (see the scheduler below):
+// news feeds change slowly, and fetching a dozen feeds every 20 seconds wastes
+// bandwidth and gets rate-limited.
+async function scanActiveRssFeeds(): Promise<void> {
+  const rssChannels = systemState.channels.filter(
+    (c) => c.status !== 'BANNED' && c.isEnabled !== false && isRssOrFeedChannel(c)
+  );
+  for (let i = 0; i < rssChannels.length; i += RSS_SCAN_CONCURRENCY) {
+    await Promise.allSettled(
+      rssChannels.slice(i, i + RSS_SCAN_CONCURRENCY).map((ch) => scanActiveNewsChannelOnce(false, ch))
     );
   }
 }
@@ -2022,6 +2044,24 @@ async function startServer() {
         releaseBotCycleLock(newsScanWatchdog, nLock.runId, Date.now(), { timedOutOrFailed: newsFailed });
       }
     }, 20_000);
+
+    // RSS news feeds: change every few minutes, so they get their own 10-minute
+    // loop instead of riding the 20-second Telegram scan. Conditional GET (ETag /
+    // Last-Modified) makes an unchanged feed cost a 304 with no body.
+    const rssPollWatchdog = createBotCycleWatchdogState();
+    scanActiveRssFeeds().catch(() => {});
+    setInterval(async () => {
+      const rLock = acquireBotCycleLock(rssPollWatchdog, Date.now(), 70_000);
+      if (!rLock.acquired) return;
+      let rssFailed = false;
+      try {
+        await runWithHardTimeout(() => scanActiveRssFeeds(), 60_000, 'RSS_FEED_SCAN');
+      } catch {
+        rssFailed = true;
+      } finally {
+        releaseBotCycleLock(rssPollWatchdog, rLock.runId, Date.now(), { timedOutOrFailed: rssFailed });
+      }
+    }, 10 * 60_000);
 
     // Start background Autonomous Bot Trading Engine (optimized cycle with watchdog lock & auto kill-switch cooldown recovery)
     setInterval(() => {

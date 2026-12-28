@@ -2,6 +2,7 @@
 // debounced disk WAL (buildPayload/load/save). Extracted verbatim from server.ts.
 import fs from 'fs';
 import path from 'path';
+import { RSS_FEED_CATALOG, buildRssChannel } from './rss-news-feeds.ts';
 
 import {
   getMskDayWindow,
@@ -189,6 +190,7 @@ export interface AppSystemState {
   currentAiConductorDecision?: AiConductorDecision | null;
   aiConductorHistory?: AiConductorDecision[];
   rssDefaultsSeeded?: boolean;
+  rssFeedsV2Seeded?: boolean;
   recalibrationCutoffTs?: number;
   lastBootCommitHash?: string;
   policyStats?: PolicyEvaluationStats;
@@ -336,6 +338,7 @@ export const systemState: AppSystemState = {
   aiConductorEnabled: true,
   lastAiConductorRunAt: 0,
   rssDefaultsSeeded: true,
+  rssFeedsV2Seeded: true,
   recalibrationCutoffTs: Date.UTC(2026, 10, 24, 13, 30, 0),
   policyStats: {
     totalChecks: 0,
@@ -442,44 +445,7 @@ export const systemState: AppSystemState = {
       maxDrawdownPct: 3.1,
       daysInQuarantine: 45,
     },
-    {
-      channelId: 1008,
-      title: 'CoinDesk News RSS',
-      username: 'https://www.coindesk.com/arc/outboundfeeds/rss/',
-      sourceType: 'RSS',
-      category: 'Свежие мировые криптоновости (RSS)',
-      influenceWeight: 0.78,
-      isEnabled: true,
-      lastSignalText: 'Синхронизация ленты CoinDesk RSS...',
-      lastParsedAt: Date.now() - 120000,
-      status: 'APPROVED',
-      trustScore: 90.0,
-      scamEditCount: 0,
-      totalSignals: 0,
-      winRateShadow: 0.68,
-      profitFactor: 1.82,
-      maxDrawdownPct: 3.6,
-      daysInQuarantine: 30,
-    },
-    {
-      channelId: 1009,
-      title: 'Cointelegraph RSS',
-      username: 'https://cointelegraph.com/rss',
-      sourceType: 'RSS',
-      category: 'Оперативные новости крипторынка (RSS)',
-      influenceWeight: 0.76,
-      isEnabled: true,
-      lastSignalText: 'Синхронизация ленты Cointelegraph RSS...',
-      lastParsedAt: Date.now() - 120000,
-      status: 'APPROVED',
-      trustScore: 88.0,
-      scamEditCount: 0,
-      totalSignals: 0,
-      winRateShadow: 0.66,
-      profitFactor: 1.78,
-      maxDrawdownPct: 3.8,
-      daysInQuarantine: 30,
-    },
+    ...RSS_FEED_CATALOG.map((f) => buildRssChannel(f)),
     {
       channelId: 1006,
       title: 'Moon Pumper Signals',
@@ -653,6 +619,7 @@ function buildPersistPayload() {
     currentAiConductorDecision: systemState.currentAiConductorDecision || null,
     aiConductorHistory: (systemState.aiConductorHistory || []).slice(0, 24),
     rssDefaultsSeeded: Boolean(systemState.rssDefaultsSeeded),
+    rssFeedsV2Seeded: Boolean(systemState.rssFeedsV2Seeded),
     recalibrationCutoffTs: systemState.recalibrationCutoffTs || Date.UTC(2026, 10, 24, 13, 30, 0),
     lastBootCommitHash: systemState.lastBootCommitHash || '',
     policyStats: systemState.policyStats,
@@ -1155,58 +1122,20 @@ export function loadPersistedState(): void {
             }
           }
         }
-        if (!parsed.rssDefaultsSeeded) {
-          const defaultRssToSeed = [
-            {
-              channelId: 1008,
-              title: 'CoinDesk News RSS',
-              username: 'https://www.coindesk.com/arc/outboundfeeds/rss/',
-              sourceType: 'RSS',
-              category: 'Свежие мировые криптоновости (RSS)',
-              influenceWeight: 0.78,
-              isEnabled: true,
-              lastSignalText: 'Синхронизация ленты CoinDesk RSS...',
-              lastParsedAt: Date.now(),
-              status: 'APPROVED',
-              trustScore: 90.0,
-              scamEditCount: 0,
-              totalSignals: 0,
-              winRateShadow: 0.68,
-              profitFactor: 1.82,
-              maxDrawdownPct: 3.6,
-              daysInQuarantine: 30,
-            },
-            {
-              channelId: 1009,
-              title: 'Cointelegraph RSS',
-              username: 'https://cointelegraph.com/rss',
-              sourceType: 'RSS',
-              category: 'Оперативные новости крипторынка (RSS)',
-              influenceWeight: 0.76,
-              isEnabled: true,
-              lastSignalText: 'Синхронизация ленты Cointelegraph RSS...',
-              lastParsedAt: Date.now(),
-              status: 'APPROVED',
-              trustScore: 88.0,
-              scamEditCount: 0,
-              totalSignals: 0,
-              winRateShadow: 0.66,
-              profitFactor: 1.78,
-              maxDrawdownPct: 3.8,
-              daysInQuarantine: 30,
-            },
-          ];
-          for (const rssItem of defaultRssToSeed) {
-            const exists = filteredChannels.some(
-              (c: any) =>
-                String(c.username || '').toLowerCase().includes(rssItem.username.includes('coindesk') ? 'coindesk' : 'cointelegraph')
-            );
-            if (!exists) {
-              filteredChannels.push(rssItem);
+        if (!parsed.rssDefaultsSeeded || !(parsed as any).rssFeedsV2Seeded) {
+          // Seed every curated free RSS feed that is not configured yet (by URL);
+          // already-enabled/disabled feeds the operator kept are left untouched.
+          const existingUrls = new Set(
+            filteredChannels.map((c: any) => String(c.username || '').trim().toLowerCase())
+          );
+          for (const feed of RSS_FEED_CATALOG) {
+            if (!existingUrls.has(feed.url.toLowerCase())) {
+              filteredChannels.push(buildRssChannel(feed, Date.now()));
             }
           }
         }
         systemState.rssDefaultsSeeded = true;
+        systemState.rssFeedsV2Seeded = true;
         systemState.channels = filteredChannels;
       }
       if (Array.isArray(parsed.parsedNewsFeed) && parsed.parsedNewsFeed.length > 0) {
