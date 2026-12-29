@@ -220,7 +220,7 @@ let tournamentScanCursor = 0;
 // Hourly scan universe: top-N symbols by turnover frozen for a window. Concentrates
 // scans on liquid names, lets verdict cache hit, cuts LLM spend ~10x.
 // BTC/ETH always included as benchmarks; strong TG signals still break in.
-const HOURLY_UNIVERSE_SIZE = 25;
+const HOURLY_UNIVERSE_SIZE = 40;
 const HOURLY_UNIVERSE_TTL_MS = 30 * 60 * 1000;
 export let hourlyUniverse: { symbols: string[]; expiresAt: number } | null = null;
 
@@ -1155,9 +1155,9 @@ export async function runBotEngineCycle() {
             screenerSymbols: systemState.screenerSymbols,
             goldAllowed,
             isDynamicScanEnabled: botDynScan,
-            maxDynamicExtras: botDynScan ? 15 : 0,
-            minTurnoverUsdt: 80_000_000,
-            maxSpreadBps: 3.0,
+            maxDynamicExtras: botDynScan ? 30 : 0,
+            minTurnoverUsdt: 30_000_000,
+            maxSpreadBps: 5.0,
           });
           botAllowedSetMap.set(bot.agentId, new Set(botUniverseRes.universe));
           for (const sym of botUniverseRes.universe) unionBaseSymbols.add(sym);
@@ -1255,8 +1255,8 @@ export async function runBotEngineCycle() {
         const tradableBatchPool = filteredBatchPool.length > 0 ? filteredBatchPool : batchPool;
 
         // Single-scan market batch shared across all active strategies: 15 symbols per
-        // cycle; the cursor below advances 5 per cycle, so the whole 25-symbol universe
-        // is covered within ~30 s while exchange calls per cycle stay unchanged.
+        // cycle; the cursor below advances 5 per cycle, so the whole 40-symbol universe
+        // is covered within ~50 s while exchange calls per cycle stay unchanged.
         const BATCH_SCAN_SIZE = 15;
         const batchSet = new Set<string>();
         const tgSignalSymbols = systemState.parsedNewsFeed
